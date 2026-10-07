@@ -14,6 +14,7 @@ const inspector = require('./inspector');
 const atascii = require('./atascii');
 const download = require('./download');
 const invalid = require('./invalid');
+const importer = require('./importer');
 
 /** Build/Run dispatch on the active document's language.
  *  BASIC goes through the Python tokenizer; asm and C go to the cc65 tools. */
@@ -35,6 +36,7 @@ function activate(context) {
 
   atascii.register(context);
   invalid.register(context);
+  importer.register(context);
 
   // Keep an open Inspector in sync with edits to the active .LST.
   sub.push(vscode.workspace.onDidSaveTextDocument((doc) => {

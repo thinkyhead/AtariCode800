@@ -45,6 +45,7 @@ FILES=(
   ataridefs.py
   atascii.py
   statement_table.py
+  import_ulst.py
 )
 
 if [[ ! -d "$SRC" ]]; then

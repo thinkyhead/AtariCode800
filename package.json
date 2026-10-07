@@ -181,6 +181,11 @@
         "title": "Got BASIC? Download a Program",
         "category": "AtariCode800",
         "icon": "$(cloud-download)"
+      },
+      {
+        "command": "ataricode800.importUlst",
+        "title": "Import LST/BAS as ULST\u2026",
+        "category": "AtariCode800"
       }
     ],
     "menus": {
@@ -199,6 +204,13 @@
           "command": "ataricode800.runBas",
           "when": "resourceLangId == ataribasic",
           "group": "navigation@3"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "ataricode800.importUlst",
+          "when": "resourceExtname =~ /^\\.(lst|bas)$/i",
+          "group": "ataricode800@1"
         }
       ],
       "commandPalette": [
