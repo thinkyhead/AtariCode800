@@ -7,11 +7,12 @@ Usage: import_ulst.py FILE
 
   FILE.BAS  tokenized program: detokenized with `basic.py --list`
   FILE.LST  ATASCII listing ($9B line ends): converted with atascii.py
-            (a .LST that is already UTF-8 text is passed through as-is)
+  FILE.ULST Unicode listing: passed through
 
-The format is detected from the CONTENT, not the extension: a tokenized
-program starts with the 0000 LOMEM word, and ATASCII is not valid UTF-8
-(pure ASCII is valid in both and converts to the same text either way).
+.BAS is always taken to be a tokenized program. For listings the content
+decides, because .LST/.ULST are sometimes mislabelled: valid UTF-8 is
+already Unicode (pure ASCII is identical either way), anything else must be
+an ATASCII listing. Other extensions are sniffed for a SAVEd program header.
 
 Exit status 0 with the ULST text on stdout; nonzero with a message on
 stderr when the file can't be read or isn't an Atari BASIC program.
@@ -37,7 +38,11 @@ def is_tokenized(data: bytes) -> bool:
 
 def to_ulst(path: str) -> str:
     data = open(path, 'rb').read()
-    if is_tokenized(data):
+    ext = os.path.splitext(path)[1].lower()
+    # In an Atari 800 context .BAS always means a tokenized program, so it
+    # is never sniffed. Listings (.LST ATASCII / .ULST Unicode) are checked,
+    # since a mislabelled one is common; other extensions are sniffed.
+    if ext == '.bas' or (ext not in ('.lst', '.ulst') and is_tokenized(data)):
         r = subprocess.run([sys.executable, '-B', os.path.join(HERE, 'basic.py'),
                             '--list', path], capture_output=True, cwd=HERE)
         text = r.stdout.decode('utf-8', 'replace')
