@@ -1,16 +1,18 @@
 {
   "name": "ataricode800",
   "displayName": "AtariCode800",
-  "description": "Atari 8-bit development suite: BASIC tokenizer, LIST/hex/VNT-VVT inspector, 6502 assembly, and graphics tooling.",
+  "description": "Atari 400/800 programming: Atari BASIC and 6502 assembly with syntax coloring, themes, and one-click build and run in the atari800 emulator.",
   "version": "0.1.0",
   "publisher": "thinkyhead",
   "license": "MIT",
   "keywords": [
     "Atari",
-    "BASIC",
+    "Atari 800",
+    "Atari BASIC",
+    "atari800",
     "6502",
-    "retro",
-    "8-bit"
+    "assembly",
+    "retro"
   ],
   "engines": {
     "vscode": "^1.75.0"
@@ -59,7 +61,7 @@
         "ataricode800.cl65Path": {
           "type": "string",
           "default": "cl65",
-          "description": "Path to cl65, the cc65 compile-and-link driver (used for C)."
+          "description": "Path to cl65, the cc65 compiler-linker (used for C)."
         },
         "ataricode800.compactListing": {
           "type": "boolean",
