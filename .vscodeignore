@@ -25,3 +25,8 @@ jsconfig.json
 **/*.pyc
 **/.DS_Store
 *.vsix
+
+# Local tooling / not for users
+sqlite_mcp_server.db
+CONTRIBUTING.md
+package-lock.json

@@ -9,7 +9,7 @@ Atari BASIC, 6502 assembly, and C.
   assembly (ca65), and linker configs, plus matching light and dark themes
   (`atari800-light`, `atari800-dark`). Syntax errors and dead code are
   highlighted as you type.
-- **Build and run in one click.** Open a `.LST`, `.ULST`, or `.BAS` file and
+- **Build and run in one click.** Open a `.ULST` file and
   use the editor's Run button, the right-click menu, or the Command Palette to
   build it and launch it in the `atari800` emulator.
 - **Make a tokenized `.BAS` file.** *Build .BAS from .LST* produces a program
@@ -21,8 +21,10 @@ Atari BASIC, 6502 assembly, and C.
 - **Write in plain Unicode.** Author in `.ULST` and it's converted to
   ATASCII automatically when you run it. Lines starting with `;` or `#` are
   host-only comments and are dropped on conversion.
-- **Convert old listings.** *Import LST/BAS as ULST…* (right-click a file)
-  opens an existing listing as editable Unicode text.
+- **Bring in existing programs.** `.LST` (ATASCII) and `.BAS` files can't be
+  opened directly in the editor. Right-click one and choose *Import LST/BAS as
+  ULST…* to open it as a new, unsaved `.ULST` document, then save it where you
+  like.
 - **Need something to try?** *Got BASIC? Download a Program* fetches sample
   programs.
 - **Assemble 6502 code.** Build `.s`/`.asm` files with ca65 and ld65, then run
@@ -31,7 +33,8 @@ Atari BASIC, 6502 assembly, and C.
 ## Quick start
 
 1. Install the extension.
-2. Open a `.LST` or `.ULST` Atari BASIC file (or try *Got BASIC?*).
+2. Open a `.ULST` file, or get one: right-click an existing `.LST` or `.BAS`
+   and choose *Import LST/BAS as ULST…*, or try *Got BASIC?*.
 3. Press the **Run** button in the editor title bar, or run
    *Build LST and Run in atari800* from the Command Palette.
 
@@ -50,9 +53,9 @@ If a tool isn't on your `PATH`, set its location in Settings (search
 
 | Extension | What it is |
 |---|---|
-| `.LST` | Atari BASIC listing in ATASCII |
+| `.LST` | Atari BASIC listing in ATASCII — import it to edit |
 | `.ULST` | Atari BASIC listing in Unicode — easiest to edit |
-| `.BAS` | Tokenized Atari BASIC program |
+| `.BAS` | Tokenized Atari BASIC program — import it to view or edit |
 | `.s`, `.asm` | 6502 assembly |
 
 ## Settings
