@@ -15,6 +15,7 @@ const vscode = require('vscode');
 const { Emulator, resolveBinary, socketFor } = require('./emulator');
 const { keyboardAction, joystickState, JOY_KEYS } = require('./keymap');
 const { encodeFrame, encodePalette } = require('./frame');
+const dbg = require('./debug');
 const basic = require('./basic');
 const asm = require('./asm');
 
@@ -28,6 +29,11 @@ let mode = 'keyboard';
 const heldKeys = new Set();
 const consolHeld = new Set();
 let lastText = '';
+let stateTimer = null;
+let statePolling = false;
+let epoch = 0;               // bumped by every user command; stale state polls are discarded
+let lastReason = 'pause';
+let memStart = 0x0600;
 let pendingWant = null;      // launch request waiting for the panel's 'ready'
 
 const cfg = (k, d) => vscode.workspace.getConfiguration('ataricode800').get(k, d);
@@ -104,11 +110,62 @@ function startPolling() {
   stopPolling();
   const fps = Math.max(5, Math.min(60, Number(cfg('screenRefreshRate', 30)) || 30));
   timer = setInterval(tick, Math.round(1000 / fps));
+  stateTimer = setInterval(pollState, 250);
 }
 
 function stopPolling() {
   if (timer) clearInterval(timer);
+  if (stateTimer) clearInterval(stateTimer);
   timer = null;
+  stateTimer = null;
+}
+
+/** Notice when the machine stops or starts on its own (a breakpoint, a finished step). */
+async function pollState() {
+  if (!panel || !emu || !emu.running || statePolling) return;
+  statePolling = true;
+  const mine = epoch;
+  try {
+    const st = await emu.state();
+    if (mine !== epoch) return;                       // a command ran meanwhile: reply is stale
+    lastReason = st.reason;
+    if (st.paused && running) {
+      running = false;
+      needFrame = true;
+      post({ type: 'state', running: false, text: `Stopped (${st.reason})` });
+      await refreshDebug();
+    } else if (!st.paused && !running) {
+      running = true;
+      post({ type: 'state', running: true, text: 'Running' });
+      post({ type: 'debugClear' });
+    }
+  } catch (e) { /* emulator went away; the 'exit' handler reports it */ } finally {
+    statePolling = false;
+  }
+}
+
+/** Registers, code at PC, breakpoints and a memory page for the Debug pane. */
+async function refreshDebug() {
+  if (!panel || !emu || !emu.running) return;
+  try {
+    const regs = await emu.regs();
+    const pc = parseInt(regs.PC, 16);
+    const [disasm, bps, mem] = await Promise.all([
+      emu.disasm(pc, 14), emu.breakpoints(), emu.dump(memStart, 128)]);
+    post({
+      type: 'debug', regs, disasm, bps,
+      mem: { start: memStart.toString(16).toUpperCase().padStart(4, '0'), rows: dbg.hexRows(mem, memStart) },
+    });
+  } catch (e) { /* retry on the next stop */ }
+}
+
+/** mode: 'toggle' (click in the code), 'add', or 'remove'. */
+async function setBreakpoint(addr, mode) {
+  const a = dbg.parseAddr(addr);
+  if (a === null) { post({ type: 'status', text: `Not a hex address: ${addr}` }); return; }
+  const have = (await emu.breakpoints()).includes(a.toString(16).toUpperCase().padStart(4, '0'));
+  if (mode === 'remove' || (mode === 'toggle' && have)) await emu.bpRemove(a);
+  else if (!have) await emu.bpAdd(a);
 }
 
 async function tick() {
@@ -132,7 +189,7 @@ async function tick() {
 async function reportState() {
   try {
     const r = await emu.regs();
-    lastText = `Paused  PC=${r.PC} A=${r.A} X=${r.X} Y=${r.Y} S=${r.S} P=${r.P} ${r.flags}`;
+    lastText = `Paused (${lastReason})  PC=${r.PC} A=${r.A} X=${r.X} Y=${r.Y} S=${r.S} P=${r.P} ${r.flags}`;
   } catch (e) { return; }
   post({ type: 'state', running: false, text: lastText });
 }
@@ -149,10 +206,40 @@ async function onMessage(context, m) {
   if (!emu || !emu.running) return;
   try {
     switch (m.type) {
-      case 'run': await emu.run(); running = true; post({ type: 'state', running: true, text: 'Running' }); break;
-      case 'pause': await emu.pause(); running = false; needFrame = true; break;
-      case 'step': await emu.step(1); running = false; needFrame = true; break;
-      case 'reset': await emu.reset(m.kind === 'cold' ? 'cold' : 'warm'); needFrame = true; break;
+      case 'run':
+        epoch++;
+        await emu.run(); running = true;
+        post({ type: 'state', running: true, text: 'Running' });
+        post({ type: 'debugClear' });
+        break;
+      case 'pause':
+        epoch++;
+        await emu.pause(); running = false; needFrame = true; lastReason = 'pause';
+        await refreshDebug();
+        break;
+      case 'step':
+        epoch++;
+        await emu.step(1);
+        await emu.waitPaused();                       // the step finishes on the next frame
+        running = false; needFrame = true; lastReason = 'step';
+        await refreshDebug();
+        break;
+      case 'reset':
+        epoch++;
+        await emu.reset(m.kind === 'cold' ? 'cold' : 'warm'); needFrame = true;
+        if (!running) { await emu.waitPaused().catch(() => {}); await refreshDebug(); }
+        break;
+      case 'bpToggle': await setBreakpoint(m.addr, 'toggle'); await refreshDebug(); break;
+      case 'bpAdd': await setBreakpoint(m.addr, 'add'); await refreshDebug(); break;
+      case 'bpRemove': await setBreakpoint(m.addr, 'remove'); await refreshDebug(); break;
+      case 'bpClear': await emu.bpClear(); await refreshDebug(); break;
+      case 'memGoto': {
+        const a = dbg.parseAddr(m.addr);
+        if (a === null) { post({ type: 'status', text: `Not a hex address: ${m.addr}` }); break; }
+        memStart = (a + (m.delta || 0)) & 0xffff;
+        await refreshDebug();
+        break;
+      }
       case 'mode':
         mode = m.mode === 'joystick' ? 'joystick' : 'keyboard';
         heldKeys.clear();

@@ -42,6 +42,7 @@ const { RpcClient } = require('../src/rpc');
 const { keyboardAction, joystickState, LETTER, SPECIAL } = require('../src/keymap');
 const { Emulator, resolveBinary, socketFor } = require('../src/emulator');
 const { encodeFrame, encodePalette } = require('../src/frame');
+const dbg = require('../src/debug');
 
 // --- 1. keymap -----------------------------------------------------------
 console.log('keymap');
@@ -83,6 +84,22 @@ console.log('frame wire format');
   const pal = Buffer.from(Array.from({ length: 768 }, (_, i) => i & 255));
   const pw = JSON.parse(JSON.stringify(encodePalette(pal)));
   check('palette round-trips', typeof pw.data === 'string' && Buffer.compare(Buffer.from(pw.data, 'base64'), pal) === 0);
+}
+
+// --- 1c. debug pane parsing ------------------------------------------------
+console.log('debug parsing');
+{
+  const st = dbg.parseState('paused reason=breakpoint frame=812');
+  check('parseState paused', st.paused === true && st.reason === 'breakpoint' && st.frame === 812);
+  check('parseState running', dbg.parseState('running reason=none frame=3').paused === false);
+  const d = dbg.parseDisasm('2000: A9 05     LDA #$05\n2002: 8D 00 06  STA $0600\n2005: E8        INX\n2006: DE 00 20  DEC $2000,X\n');
+  check('parseDisasm 1/2/3-byte lines', d.length === 4 && d[0].text === 'LDA #$05' && d[1].bytes === '8D 00 06' && d[2].text === 'INX', JSON.stringify(d.map((x) => x.text)));
+  check('parseDisasm hex-like mnemonic (DEC) is not eaten as bytes', d[3].text === 'DEC $2000,X' && d[3].bytes === 'DE 00 20');
+  check('parseBreakpoints', JSON.stringify(dbg.parseBreakpoints('2 breakpoints: 2000 2005')) === '["2000","2005"]'
+    && dbg.parseBreakpoints('no breakpoints').length === 0);
+  const rows = dbg.hexRows(Buffer.from([0x41, 0x42, 0x00, 0xc1]), 0x0600, 2);
+  check('hexRows', rows.length === 2 && rows[0].addr === '0600' && rows[0].ascii === 'AB' && rows[1].bytes.join(' ') === '00 C1' && rows[1].ascii === '.A');
+  check('parseAddr', dbg.parseAddr('$0600') === 0x600 && dbg.parseAddr('0x2000') === 0x2000 && dbg.parseAddr('zz') === null && dbg.parseAddr('12345') === null);
 }
 
 // --- 2. rpc framing ------------------------------------------------------
@@ -174,6 +191,78 @@ async function live() {
     check('typed "? 6*7" shows 42', has([0x14, 0x12]));
     const r = await emu.regs();
     check('regs parse', /^[0-9A-F]{4}$/.test(r.PC) && r.flags.length === 6, r.PC + ' ' + r.flags);
+
+    // --- state / disassembly / breakpoints (the Debug pane's data)
+    await emu.pause();
+    check('state paused after pause', (await emu.state()).paused);
+    await emu.rpc.ok('poke D40E 00');
+    await emu.rpc.ok('poke 2000 A9 05 8D 00 06 E8 4C 00 20');
+    await emu.rpc.ok('setreg P 34');
+    await emu.rpc.ok('setpc 2000');
+    await emu.step(1);
+    const afterStep = await emu.waitPaused();
+    check('waitPaused returns after step with reason=step', afterStep.reason === 'step', JSON.stringify(afterStep));
+    const dis = await emu.disasm(0x2000, 4);
+    check('disasm parses real output', dis.map((x) => x.text).join('|') === 'LDA #$05|STA $0600|INX|JMP $2000', dis.map((x) => x.text).join('|'));
+    await emu.bpAdd(0x2005);
+    check('bp list after add', (await emu.breakpoints()).join() === '2005');
+    await emu.bpAdd(0x2005);
+    check('adding an existing bp is idempotent', (await emu.breakpoints()).length === 1);
+    await emu.run();
+    await sleep(500);
+    const hit = await emu.state();
+    check('stops by itself at the breakpoint (the old out-of-step case)', hit.paused && hit.reason === 'breakpoint', JSON.stringify(hit));
+    check('PC is at the breakpoint', (await emu.regs()).PC === '2005');
+    await emu.bpRemove(0x2005);
+    check('bp list after remove', (await emu.breakpoints()).length === 0);
+    const mem = await emu.dump(0x2000, 9);
+    check('dump matches poked code', mem.toString('hex') === 'a9058d0006e84c0020');
+    await emu.run(); await sleep(300);
+    check('state running after run', !(await emu.state()).paused);
+
+    // Regression: with interrupts ENABLED a breakpoint used to read PC=E791 (the OS NMI entry),
+    // because the rest of the frame still delivered the vertical-blank NMI after the stop.
+    await emu.pause();
+    await emu.rpc.ok('poke D40E 40');                       // NMIEN: enable VBI
+    await emu.rpc.ok('poke 2000 E8 E8 E8 4C 00 20');
+    await emu.rpc.ok('setreg P 30'); await emu.rpc.ok('setpc 2000');
+    await emu.bpClear(); await emu.bpAdd(0x2002);
+    let allAtBp = true; const seen = [];
+    for (let i = 0; i < 6; i++) {
+      await emu.run(); await sleep(250);
+      const st = await emu.state(), pc = (await emu.regs()).PC;
+      seen.push(st.reason + '@' + pc);
+      if (!(st.paused && st.reason === 'breakpoint' && pc === '2002')) allAtBp = false;
+      await emu.rpc.ok('setpc 2000');
+    }
+    check('breakpoint with NMI enabled stops AT the breakpoint, not in the OS handler', allAtBp, seen.join(' '));
+    await emu.bpClear(); await emu.rpc.ok('poke D40E 00');
+
+    // Regression: several breakpoints used to be ANDed (PC==a AND PC==b), so none ever fired.
+    await emu.pause();
+    await emu.rpc.ok('poke D40E 00');
+    await emu.rpc.ok('poke 2000 E8 E8 E8 E8 4C 00 20');
+    await emu.bpClear();
+    for (const a of [0x2001, 0x2003, 0x2002]) await emu.bpAdd(a);
+    check('three breakpoints listed', (await emu.breakpoints()).slice().sort().join() === '2001,2002,2003');
+    const order = [];
+    await emu.rpc.ok('setpc 2000'); await emu.rpc.ok('setreg P 30');
+    for (let i = 0; i < 3; i++) {
+      await emu.run(); await sleep(250);
+      const st = await emu.state();
+      order.push(st.reason + '@' + (await emu.regs()).PC);
+    }
+    check('each of several breakpoints fires in turn', order.join() === 'breakpoint@2001,breakpoint@2002,breakpoint@2003', order.join());
+    await emu.bpRemove(0x2002);
+    check('remove one of several', (await emu.breakpoints()).slice().sort().join() === '2001,2003');
+    await emu.rpc.ok('setpc 2000');
+    await emu.run(); await sleep(250); await emu.run(); await sleep(250);
+    check('after removal the middle one is skipped', (await emu.regs()).PC === '2003');
+    await emu.bpRemove(0x2001); await emu.bpRemove(0x2003);
+    check('all removed', (await emu.breakpoints()).length === 0);
+    for (let i = 0; i < 25; i++) await emu.bpAdd(0x3000 + i);
+    check('25 breakpoints fit', (await emu.breakpoints()).length === 25);
+    await emu.bpClear();
 
     // run a tokenized BASIC program through `load`
     const py = path.join(ROOT, 'python', 'basic.py');

@@ -17,6 +17,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { RpcClient } = require('./rpc');
+const dbg = require('./debug');
 
 /** Where a build shipped inside the extension would live: bin/<platform>-<arch>/atari800 */
 function bundledBinary(root) {
@@ -147,6 +148,28 @@ class Emulator extends EventEmitter {
   joy(port, dir, fire) { return this._ok(`joy ${port} ${dir} ${fire ? 1 : 0}`); }
   consol(keys) { return this._ok('consol ' + (keys && keys.length ? keys.join(' ') : 'none')); }
   load(file) { return this._ok('load ' + file); }
+  async state() { return dbg.parseState((await this._ok('state')).toString('latin1')); }
+  async disasm(addr, count = 12) {
+    const t = (await this._ok(`disasm ${addr.toString(16)} ${count.toString(16)}`)).toString('latin1');
+    return dbg.parseDisasm(t);
+  }
+  dump(addr, len) { return this._ok(`dump ${addr.toString(16)} ${len.toString(16)}`); }
+  async breakpoints() { return dbg.parseBreakpoints((await this._ok('bp')).toString('latin1')); }
+  bpAdd(addr) { return this._ok(`bp ${addr.toString(16)}`); }
+  bpRemove(addr) { return this._ok(`bp ${addr.toString(16)} clear`); }
+  bpClear() { return this._ok('bp clear'); }
+
+  /** Wait until the machine has stopped (a step/run-N finishes asynchronously). */
+  async waitPaused(timeoutMs = 3000) {
+    const end = Date.now() + timeoutMs;
+    for (;;) {
+      const st = await this.state();
+      if (st.paused) return st;
+      if (Date.now() > end) throw new Error('emulator did not stop');
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  }
+
   peek(addr, len = 1) { return this._ok(`peek ${addr.toString(16)} ${len.toString(16)}`).then((b) => b.toString('latin1')); }
 
   async regs() {

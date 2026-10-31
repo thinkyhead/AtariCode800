@@ -47,6 +47,13 @@ Layers (each testable without VSCode):
 Tests: `node test/emulator.js` (part of `npm test`). The live section drives a real emulator and is
 skipped when no RPC build is found; `ATARI800_RPC_BIN` overrides the path.
 
-Known limits: the panel does not yet notice that the emulator stopped on its own at a breakpoint
-(the control protocol has no "state" query yet), and a headless browser cannot screenshot a
-`<canvas>` - verify painting by exporting the canvas with `toDataURL`, not by screenshot.
+The panel's Debug column (registers, disassembly at PC, breakpoints, memory page) is fed by
+`src/debug.js`, which parses the emulator's `state`, `disasm`, `bp` and `dump` replies. The panel polls
+`state` at 4 Hz so Run/Pause follows breakpoints; a counter (`epoch`) discards a poll reply that was in
+flight when the user pressed a button. A step finishes asynchronously on the next frame, so read registers
+only after `waitPaused()`.
+
+Known limits: stepping can enter the OS interrupt handler while NMI is enabled (as on hardware), and a
+headless browser cannot screenshot a `<canvas>` - verify painting by exporting the canvas with
+`toDataURL`, not by screenshot. Not done yet: ANTIC/GTIA/POKEY register view, editing memory or registers
+from the panel, a real debug adapter (DAP) with source-level breakpoints.

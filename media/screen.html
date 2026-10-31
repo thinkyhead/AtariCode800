@@ -26,6 +26,29 @@
   #status { margin-top: 8px; font-family: var(--vscode-editor-font-family, monospace); opacity: .85; min-height: 1.4em; }
   #hint { opacity: .6; margin-top: 4px; }
   label { opacity: .8; }
+  .main { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
+  #debug { min-width: 330px; flex: 1 1 330px; max-width: 520px;
+           font-family: var(--vscode-editor-font-family, monospace);
+           font-size: var(--vscode-editor-font-size, 12px); }
+  #debug h4 { margin: 10px 0 4px; font: inherit; font-weight: 600; opacity: .7; text-transform: uppercase; letter-spacing: .05em; }
+  #debug h4:first-child { margin-top: 0; }
+  #regs { white-space: pre; }
+  #regs .flag-off { opacity: .35; }
+  .code { border: 1px solid var(--vscode-panel-border, #8884); padding: 3px 0; overflow: auto; white-space: pre; }
+  .code .row { padding: 0 6px; cursor: default; }
+  .code .row.pc { background: var(--vscode-editor-selectionBackground, #264f78); }
+  .code .row.bp::before { content: '\25CF '; color: var(--vscode-errorForeground, #f14c4c); }
+  .code .row:not(.bp)::before { content: '  '; }
+  #disasm .row { cursor: pointer; }
+  #disasm .row:hover { background: var(--vscode-list-hoverBackground, #8882); }
+  #disasm .bytes { opacity: .5; }
+  .inline { display: flex; gap: 6px; margin-top: 4px; align-items: center; }
+  input[type=text] { width: 6.5em; color: var(--vscode-input-foreground); background: var(--vscode-input-background);
+           border: 1px solid var(--vscode-input-border, #8884); padding: 2px 5px; font: inherit; }
+  .bpitem { display: inline-flex; align-items: center; gap: 3px; margin: 2px 6px 2px 0; padding: 0 4px;
+            border: 1px solid var(--vscode-panel-border, #8884); }
+  .bpitem button { padding: 0 4px; }
+  #debug .muted { opacity: .55; }
 </style>
 </head>
 <body>
@@ -48,10 +71,27 @@
     <option value="3">3x</option><option value="4">4x</option>
   </select></label>
 </div>
-<div id="stage"><canvas id="screen" width="336" height="240" tabindex="0"></canvas></div>
-<div id="status">Starting emulator...</div>
-<div id="diag" style="opacity:.5;font-size:.9em">waiting for first frame</div>
-<div id="hint">Click the screen to type. Joystick mode: arrow keys move, Space or Z fires.</div>
+<div class="main">
+<div>
+  <div id="stage"><canvas id="screen" width="336" height="240" tabindex="0"></canvas></div>
+  <div id="status">Starting emulator...</div>
+  <div id="diag" style="opacity:.5;font-size:.9em">waiting for first frame</div>
+  <div id="hint">Click the screen to type. Joystick mode: arrow keys move, Space or Z fires.</div>
+</div>
+<div id="debug">
+  <h4>Registers</h4>
+  <div id="regs" class="muted">(running)</div>
+  <h4>Disassembly <span class="muted">click a line to toggle a breakpoint</span></h4>
+  <div id="disasm" class="code"><div class="row muted">Pause to see code at PC.</div></div>
+  <h4>Breakpoints</h4>
+  <div id="bps"></div>
+  <div class="inline"><input type="text" id="bpaddr" placeholder="addr (hex)" spellcheck="false"><button id="bpadd">Add</button><button id="bpclear">Clear all</button></div>
+  <h4>Memory</h4>
+  <div class="inline"><input type="text" id="memaddr" value="0600" spellcheck="false"><button id="memgo">Go</button>
+    <button id="memprev" title="previous page">&lt;</button><button id="memnext" title="next page">&gt;</button></div>
+  <div id="mem" class="code"><div class="row muted">Pause to inspect memory.</div></div>
+</div>
+</div>
 
 <script nonce="{{NONCE}}">
 (function () {
@@ -158,6 +198,92 @@
   });
   canvas.addEventListener('blur', () => vscode.postMessage({ type: 'blur' }));
   canvas.addEventListener('mousedown', () => canvas.focus());
+
+  // ---- Debug pane -----------------------------------------------------
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  const FLAGS = ['N', 'V', '-', 'B', 'D', 'I', 'Z', 'C'];
+
+  function showRegs(r) {
+    const box = $('regs');
+    box.textContent = '';
+    box.classList.remove('muted');
+    box.appendChild(document.createTextNode('PC=' + r.PC + '  A=' + r.A + '  X=' + r.X + '  Y=' + r.Y + '  S=' + r.S + '  P=' + r.P + '   '));
+    const p = parseInt(r.P, 16);
+    FLAGS.forEach((f, i) => {
+      const on = (p & (0x80 >> i)) !== 0;
+      box.appendChild(el('span', on ? '' : 'flag-off', f));
+    });
+  }
+
+  function showDisasm(rows, pc, bps) {
+    const box = $('disasm');
+    box.textContent = '';
+    for (const r of rows) {
+      const row = el('div', 'row' + (r.addr === pc ? ' pc' : '') + (bps.indexOf(r.addr) >= 0 ? ' bp' : ''));
+      row.dataset.addr = r.addr;
+      row.appendChild(document.createTextNode(r.addr + ': '));
+      row.appendChild(el('span', 'bytes', r.bytes.padEnd(9)));
+      row.appendChild(document.createTextNode(' ' + r.text));
+      box.appendChild(row);
+    }
+  }
+
+  function showBps(bps) {
+    const box = $('bps');
+    box.textContent = '';
+    if (!bps.length) { box.appendChild(el('span', 'muted', 'none')); return; }
+    for (const a of bps) {
+      const item = el('span', 'bpitem', a);
+      const x = el('button', '', '\u00d7');
+      x.title = 'Remove breakpoint';
+      x.addEventListener('click', () => vscode.postMessage({ type: 'bpRemove', addr: a }));
+      item.appendChild(x);
+      box.appendChild(item);
+    }
+  }
+
+  function showMem(rows) {
+    const box = $('mem');
+    box.textContent = '';
+    for (const r of rows) {
+      const row = el('div', 'row', r.addr + ': ' + r.bytes.join(' ') + '  ' + r.ascii);
+      box.appendChild(row);
+    }
+  }
+
+  $('disasm').addEventListener('click', (e) => {
+    const row = e.target.closest('.row');
+    if (row && row.dataset.addr) vscode.postMessage({ type: 'bpToggle', addr: row.dataset.addr });
+  });
+  $('bpadd').addEventListener('click', () => { vscode.postMessage({ type: 'bpAdd', addr: $('bpaddr').value }); $('bpaddr').value = ''; });
+  $('bpaddr').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('bpadd').click(); });
+  $('bpclear').addEventListener('click', () => vscode.postMessage({ type: 'bpClear' }));
+  const goMem = (delta) => vscode.postMessage({ type: 'memGoto', addr: $('memaddr').value, delta: delta || 0 });
+  $('memgo').addEventListener('click', () => goMem(0));
+  $('memaddr').addEventListener('keydown', (e) => { if (e.key === 'Enter') goMem(0); });
+  $('memprev').addEventListener('click', () => goMem(-128));
+  $('memnext').addEventListener('click', () => goMem(128));
+
+  window.addEventListener('message', (ev) => {
+    const m = ev.data;
+    if (m.type === 'debug') {
+      showRegs(m.regs);
+      showDisasm(m.disasm, m.regs.PC, m.bps);
+      showBps(m.bps);
+      showMem(m.mem.rows);
+      $('memaddr').value = m.mem.start;
+    } else if (m.type === 'debugClear') {
+      $('regs').textContent = '(running)';
+      $('regs').classList.add('muted');
+    } else if (m.type === 'bps') {
+      showBps(m.bps);
+    }
+  });
 
   vscode.postMessage({ type: 'ready' });
 })();
