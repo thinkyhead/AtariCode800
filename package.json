@@ -117,6 +117,18 @@
           "default": "python3",
           "description": "Python 3 interpreter used to run the Atari BASIC tokenizer."
         },
+        "ataricode800.rpcEmulatorPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path to an atari800 build that has the remote-control interface. The emulator screen and *Run in Emulator Screen* use it. Leave empty to use the build bundled with the extension, if there is one."
+        },
+        "ataricode800.screenRefreshRate": {
+          "type": "number",
+          "default": 30,
+          "minimum": 5,
+          "maximum": 60,
+          "description": "How many times per second the emulator screen is redrawn."
+        },
         "ataricode800.sourceBranch": {
           "type": "string",
           "default": "",
@@ -152,6 +164,17 @@
         "command": "ataricode800.runBas",
         "title": "Build BAS and Run in atari800",
         "icon": "$(run-all)"
+      },
+      {
+        "category": "AtariCode800",
+        "command": "ataricode800.screen",
+        "title": "Show Emulator Screen"
+      },
+      {
+        "category": "AtariCode800",
+        "command": "ataricode800.runInPanel",
+        "title": "Run in Emulator Screen",
+        "icon": "$(play-circle)"
       },
       {
         "category": "AtariCode800",
@@ -207,6 +230,11 @@
           "command": "ataricode800.runBas",
           "when": "resourceLangId == ataribasic",
           "group": "navigation@3"
+        },
+        {
+          "command": "ataricode800.runInPanel",
+          "when": "resourceLangId == ataribasic || resourceLangId == asm6502",
+          "group": "navigation@4"
         }
       ],
       "explorer/context": [
@@ -420,7 +448,8 @@
   },
   "homepage": "https://github.com/thinkyhead/AtariCode800#readme",
   "scripts": {
-    "test": "node test/smoke.js && node test/tokenize.js && node test/invalid.js",
+    "test": "node test/smoke.js && node test/tokenize.js && node test/invalid.js && node test/emulator.js",
+    "emulator": "node test/emulator.js",
     "smoke": "node test/smoke.js",
     "tokenize": "node test/tokenize.js",
     "sync": "tools/sync_tokenizer.sh",

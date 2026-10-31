@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src {{CSP_SOURCE}} 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}';">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Atari Emulator</title>
+<style nonce="{{NONCE}}">
+  body { margin: 0; padding: 8px; color: var(--vscode-foreground);
+         font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+  button, select { color: var(--vscode-button-secondaryForeground);
+         background: var(--vscode-button-secondaryBackground);
+         border: 1px solid var(--vscode-button-border, transparent); border-radius: 2px;
+         padding: 3px 9px; font: inherit; cursor: pointer; }
+  button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+  button.primary { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+  button.primary:hover { background: var(--vscode-button-hoverBackground); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.held { outline: 2px solid var(--vscode-focusBorder); }
+  .sep { width: 1px; height: 20px; background: var(--vscode-panel-border, #8884); margin: 0 4px; }
+  #stage { display: inline-block; background: #000; line-height: 0; border: 1px solid var(--vscode-panel-border, #8884); }
+  canvas { image-rendering: pixelated; image-rendering: crisp-edges; outline: none; }
+  canvas:focus { box-shadow: 0 0 0 2px var(--vscode-focusBorder); }
+  #status { margin-top: 8px; font-family: var(--vscode-editor-font-family, monospace); opacity: .85; min-height: 1.4em; }
+  #hint { opacity: .6; margin-top: 4px; }
+  label { opacity: .8; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <button id="runpause" class="primary" title="Run / Pause">Pause</button>
+  <button id="step" title="Execute one 6502 instruction">Step</button>
+  <button id="warm" title="Warm reset (RESET key)">Reset</button>
+  <button id="cold" title="Cold reset (power cycle)">Cold Start</button>
+  <span class="sep"></span>
+  <button id="start" title="Hold the START console key">Start</button>
+  <button id="select" title="Hold the SELECT console key">Select</button>
+  <button id="option" title="Hold the OPTION console key">Option</button>
+  <span class="sep"></span>
+  <label>Keys <select id="mode">
+    <option value="keyboard">Keyboard</option>
+    <option value="joystick">Joystick 1</option>
+  </select></label>
+  <label>Zoom <select id="scale">
+    <option value="1">1x</option><option value="2" selected>2x</option>
+    <option value="3">3x</option><option value="4">4x</option>
+  </select></label>
+</div>
+<div id="stage"><canvas id="screen" width="336" height="240" tabindex="0"></canvas></div>
+<div id="status">Starting emulator...</div>
+<div id="diag" style="opacity:.5;font-size:.9em">waiting for first frame</div>
+<div id="hint">Click the screen to type. Joystick mode: arrow keys move, Space or Z fires.</div>
+
+<script nonce="{{NONCE}}">
+(function () {
+  'use strict';
+  const vscode = acquireVsCodeApi();
+  const $ = (id) => document.getElementById(id);
+  const canvas = $('screen');
+  const ctx = canvas.getContext('2d');
+  let img = ctx.createImageData(336, 240);
+  let out32 = new Uint32Array(img.data.buffer);
+  const pal32 = new Uint32Array(256);
+  let running = true;
+  let frames = 0, havePalette = false;
+
+  function b64(s) {
+    const bin = atob(s);
+    const u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return u;
+  }
+
+  function setScale(n) {
+    canvas.style.width = (336 * n) + 'px';
+    canvas.style.height = (240 * n) + 'px';
+  }
+  setScale(2);
+
+  function setRunning(r) {
+    running = r;
+    $('runpause').textContent = r ? 'Pause' : 'Run';
+    $('step').disabled = r;
+  }
+
+  window.addEventListener('message', (ev) => {
+    const m = ev.data;
+    if (m.type === 'palette') {
+      const p = b64(m.data);
+      havePalette = p.length === 768;
+      for (let i = 0; i < 256; i++) {
+        // ImageData is RGBA; on a little-endian Uint32 that is 0xAABBGGRR
+        pal32[i] = (0xff << 24) | (p[i * 3 + 2] << 16) | (p[i * 3 + 1] << 8) | p[i * 3];
+      }
+    } else if (m.type === 'frame') {
+      if (m.width !== img.width || m.height !== img.height) {
+        canvas.width = m.width; canvas.height = m.height;
+        img = ctx.createImageData(m.width, m.height);
+        out32 = new Uint32Array(img.data.buffer);
+      }
+      const px = b64(m.pixels);
+      let lit = 0;
+      for (let i = 0; i < px.length; i++) {
+        out32[i] = pal32[px[i]];
+        if ((out32[i] & 0xffffff) !== 0) lit++;
+      }
+      ctx.putImageData(img, 0, 0);
+      frames++;
+      if (frames % 15 === 1) {
+        $('diag').textContent = 'frames ' + frames + '  size ' + m.width + 'x' + m.height +
+          '  pixels ' + px.length + '  non-black ' + lit + '  palette ' + (havePalette ? 'ok' : 'MISSING');
+      }
+    } else if (m.type === 'state') {
+      setRunning(m.running);
+      $('status').textContent = m.text || '';
+    } else if (m.type === 'status') {
+      $('status').textContent = m.text || '';
+    }
+  });
+
+  $('runpause').addEventListener('click', () => {
+    vscode.postMessage({ type: running ? 'pause' : 'run' });
+  });
+  $('step').addEventListener('click', () => vscode.postMessage({ type: 'step' }));
+  $('warm').addEventListener('click', () => vscode.postMessage({ type: 'reset', kind: 'warm' }));
+  $('cold').addEventListener('click', () => vscode.postMessage({ type: 'reset', kind: 'cold' }));
+  $('scale').addEventListener('change', (e) => setScale(+e.target.value));
+  $('mode').addEventListener('change', (e) => {
+    vscode.postMessage({ type: 'mode', mode: e.target.value });
+    canvas.focus();
+  });
+
+  // Console keys are held while the mouse button is down.
+  for (const name of ['start', 'select', 'option']) {
+    const b = $(name);
+    const hold = (down) => {
+      b.classList.toggle('held', down);
+      vscode.postMessage({ type: 'consol', key: name, down: down });
+    };
+    b.addEventListener('mousedown', () => hold(true));
+    b.addEventListener('mouseup', () => hold(false));
+    b.addEventListener('mouseleave', () => { if (b.classList.contains('held')) hold(false); });
+  }
+
+  function keyMsg(type, e) {
+    return { type: type, key: e.key, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, repeat: e.repeat };
+  }
+  canvas.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.altKey) return;          // leave editor shortcuts alone
+    e.preventDefault();
+    vscode.postMessage(keyMsg('keydown', e));
+  });
+  canvas.addEventListener('keyup', (e) => {
+    e.preventDefault();
+    vscode.postMessage(keyMsg('keyup', e));
+  });
+  canvas.addEventListener('blur', () => vscode.postMessage({ type: 'blur' }));
+  canvas.addEventListener('mousedown', () => canvas.focus());
+
+  vscode.postMessage({ type: 'ready' });
+})();
+</script>
+</body>
+</html>

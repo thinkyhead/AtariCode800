@@ -15,6 +15,7 @@ const atascii = require('./atascii');
 const download = require('./download');
 const invalid = require('./invalid');
 const importer = require('./importer');
+const screen = require('./screen');
 
 /** Build/Run dispatch on the active document's language.
  *  BASIC goes through the Python tokenizer; asm and C go to the cc65 tools. */
@@ -33,6 +34,8 @@ function activate(context) {
   reg('ataricode800.inspect', () => inspector.open(context));
   inspector.register(context);
   reg('ataricode800.gotBasic', () => download.gotBasic(context));
+  reg('ataricode800.screen', () => screen.open(context));
+  reg('ataricode800.runInPanel', () => screen.runInPanel(context));
 
   atascii.register(context);
   invalid.register(context);
@@ -48,6 +51,6 @@ function activate(context) {
   );
 }
 
-function deactivate() {}
+function deactivate() { screen.dispose(); }
 
 module.exports = { activate, deactivate };
