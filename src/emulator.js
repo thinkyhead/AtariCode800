@@ -154,6 +154,10 @@ class Emulator extends EventEmitter {
     return dbg.parseDisasm(t);
   }
   dump(addr, len) { return this._ok(`dump ${addr.toString(16)} ${len.toString(16)}`); }
+  poke(addr, bytes) {
+    return this._ok(`poke ${addr.toString(16)} ${bytes.map((b) => b.toString(16).padStart(2, '0')).join(' ')}`);
+  }
+  setReg(name, value) { return this._ok(`setreg ${name} ${value.toString(16)}`); }
   async breakpoints() { return dbg.parseBreakpoints((await this._ok('bp')).toString('latin1')); }
   bpAdd(addr) { return this._ok(`bp ${addr.toString(16)}`); }
   bpRemove(addr) { return this._ok(`bp ${addr.toString(16)} clear`); }

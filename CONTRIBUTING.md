@@ -55,5 +55,10 @@ only after `waitPaused()`.
 
 Known limits: stepping can enter the OS interrupt handler while NMI is enabled (as on hardware), and a
 headless browser cannot screenshot a `<canvas>` - verify painting by exporting the canvas with
-`toDataURL`, not by screenshot. Not done yet: ANTIC/GTIA/POKEY register view, editing memory or registers
-from the panel, a real debug adapter (DAP) with source-level breakpoints.
+`toDataURL`, not by screenshot. Editing: click a register value, a flag, or a memory byte in the Debug pane (Enter commits, Tab commits and
+opens the next byte, Esc cancels). Memory can be poked while the machine runs - a live display can be edited -
+but registers and flags only while stopped. A poke goes through the emulator's `MEMORY_PutByte`, so writes to
+hardware registers ($D000-$D4FF) take effect and writes to ROM are ignored. Bytes that changed since the last
+refresh show in red.
+
+Not done yet: ANTIC/GTIA/POKEY register view, a real debug adapter (DAP) with source-level breakpoints.

@@ -144,6 +144,32 @@ async function pollState() {
   }
 }
 
+/** Re-read the memory page alone (cheap; usable while the machine runs). */
+async function refreshMem() {
+  if (!panel || !emu || !emu.running) return;
+  const mem = await emu.dump(memStart, 128);
+  post({ type: 'mem', mem: { start: memStart.toString(16).toUpperCase().padStart(4, '0'), rows: dbg.hexRows(mem, memStart) } });
+}
+
+/** Write bytes at addr. Allowed while running (that is the point: edit a live display). */
+async function pokeBytes(addr, value) {
+  const a = dbg.parseAddr(addr);
+  const bytes = dbg.parseBytes(value);
+  if (a === null || bytes === null) { post({ type: 'status', text: `Cannot poke: need a hex address and hex bytes (${addr} = ${value})` }); return; }
+  if (a + bytes.length > 0x10000) { post({ type: 'status', text: 'Cannot poke past $FFFF' }); return; }
+  await emu.poke(a, bytes);
+  if (running) await refreshMem(); else await refreshDebug();
+}
+
+/** Edit a CPU register or toggle a flag. Only meaningful while the machine is stopped. */
+async function editRegister(reg, value) {
+  if (running) { post({ type: 'status', text: 'Pause first: registers can only be edited while stopped' }); return; }
+  const v = dbg.parseRegValue(reg, value);
+  if (v === null) { post({ type: 'status', text: `Cannot set ${reg}: ${reg === 'PC' ? '1-4' : '1-2'} hex digits` }); return; }
+  await emu.setReg(reg, v);
+  await refreshDebug();
+}
+
 /** Registers, code at PC, breakpoints and a memory page for the Debug pane. */
 async function refreshDebug() {
   if (!panel || !emu || !emu.running) return;
@@ -229,6 +255,14 @@ async function onMessage(context, m) {
         await emu.reset(m.kind === 'cold' ? 'cold' : 'warm'); needFrame = true;
         if (!running) { await emu.waitPaused().catch(() => {}); await refreshDebug(); }
         break;
+      case 'poke': await pokeBytes(m.addr, m.value); break;
+      case 'setreg': await editRegister(m.reg, m.value); break;
+      case 'flag': {
+        if (running) { post({ type: 'status', text: 'Pause first: flags can only be edited while stopped' }); break; }
+        const regs = await emu.regs();
+        await editRegister('P', dbg.toggleFlag(parseInt(regs.P, 16), m.index).toString(16));
+        break;
+      }
       case 'bpToggle': await setBreakpoint(m.addr, 'toggle'); await refreshDebug(); break;
       case 'bpAdd': await setBreakpoint(m.addr, 'add'); await refreshDebug(); break;
       case 'bpRemove': await setBreakpoint(m.addr, 'remove'); await refreshDebug(); break;

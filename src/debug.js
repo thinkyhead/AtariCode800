@@ -59,4 +59,31 @@ function parseAddr(s) {
   return parseInt(t, 16);
 }
 
-module.exports = { parseState, parseDisasm, parseBreakpoints, hexRows, parseAddr };
+/** One or more hex bytes ("A9", "a9 05", "$A9,$05") -> [0xA9, ...]; null if any is not 1-2 hex digits. */
+function parseBytes(s) {
+  const parts = String(s).trim().split(/[\s,]+/).map((t) => t.replace(/^\$|^0x/i, '')).filter(Boolean);
+  if (!parts.length || parts.length > 64) return null;
+  const out = [];
+  for (const t of parts) {
+    if (!/^[0-9a-f]{1,2}$/i.test(t)) return null;
+    out.push(parseInt(t, 16));
+  }
+  return out;
+}
+
+const REGS = { PC: 4, A: 2, X: 2, Y: 2, S: 2, P: 2 };
+
+/** Validate a register edit: returns the value as a number, or null. PC takes 4 hex digits, the rest 2. */
+function parseRegValue(reg, s) {
+  const width = REGS[String(reg).toUpperCase()];
+  if (!width) return null;
+  const t = String(s).trim().replace(/^\$|^0x/i, '');
+  return new RegExp('^[0-9a-f]{1,' + width + '}$', 'i').test(t) ? parseInt(t, 16) : null;
+}
+
+/** Toggle one flag in P by display index (0 = N ... 7 = C). Bit 5 (unused) is kept set, as the 6502 pushes it. */
+function toggleFlag(p, index) {
+  return ((p ^ (0x80 >> index)) | 0x20) & 0xff;
+}
+
+module.exports = { parseState, parseDisasm, parseBreakpoints, hexRows, parseAddr, parseBytes, parseRegValue, toggleFlag, REGS };

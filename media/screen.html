@@ -49,6 +49,15 @@
             border: 1px solid var(--vscode-panel-border, #8884); }
   .bpitem button { padding: 0 4px; }
   #debug .muted { opacity: .55; }
+  .edit { cursor: text; border-bottom: 1px dotted var(--vscode-panel-border, #8886); }
+  .edit:hover { background: var(--vscode-list-hoverBackground, #8883); }
+  .flag { cursor: pointer; }
+  .flag:hover { text-decoration: underline; }
+  input.cell { width: 3.2em; padding: 0 2px; margin: 0; }
+  input.cell.pc { width: 4.6em; }
+  .byte { cursor: text; }
+  .byte:hover { background: var(--vscode-list-hoverBackground, #8883); }
+  .byte.changed { color: var(--vscode-errorForeground, #f14c4c); }
 </style>
 </head>
 <body>
@@ -156,6 +165,7 @@
       setRunning(m.running);
       $('status').textContent = m.text || '';
     } else if (m.type === 'status') {
+      pendingEdit = null;
       $('status').textContent = m.text || '';
     }
   });
@@ -212,11 +222,21 @@
     const box = $('regs');
     box.textContent = '';
     box.classList.remove('muted');
-    box.appendChild(document.createTextNode('PC=' + r.PC + '  A=' + r.A + '  X=' + r.X + '  Y=' + r.Y + '  S=' + r.S + '  P=' + r.P + '   '));
+    ['PC', 'A', 'X', 'Y', 'S', 'P'].forEach((n) => {
+      box.appendChild(document.createTextNode(n + '='));
+      const v = el('span', 'edit', r[n]);
+      v.dataset.reg = n;
+      v.title = 'Click to edit (hex)';
+      box.appendChild(v);
+      box.appendChild(document.createTextNode('  '));
+    });
+    box.appendChild(document.createTextNode(' '));
     const p = parseInt(r.P, 16);
     FLAGS.forEach((f, i) => {
       const on = (p & (0x80 >> i)) !== 0;
-      box.appendChild(el('span', on ? '' : 'flag-off', f));
+      const sp = el('span', 'flag ' + (on ? '' : 'flag-off'), f);
+      if (f !== '-') { sp.dataset.flag = String(i); sp.title = 'Click to toggle ' + f; }
+      box.appendChild(sp);
     });
   }
 
@@ -251,9 +271,68 @@
     const box = $('mem');
     box.textContent = '';
     for (const r of rows) {
-      const row = el('div', 'row', r.addr + ': ' + r.bytes.join(' ') + '  ' + r.ascii);
+      const row = el('div', 'row');
+      row.appendChild(document.createTextNode(r.addr + ': '));
+      r.bytes.forEach((b, i) => {
+        const a = ((parseInt(r.addr, 16) + i) & 0xffff).toString(16).toUpperCase().padStart(4, '0');
+        const sp = el('span', 'byte' + (prevMem[a] !== undefined && prevMem[a] !== b ? ' changed' : ''), b);
+        sp.dataset.addr = a;
+        row.appendChild(sp);
+        row.appendChild(document.createTextNode(' '));
+        memNow[a] = b;
+      });
+      row.appendChild(document.createTextNode(' ' + r.ascii));
       box.appendChild(row);
     }
+    prevMem = memNow; memNow = {};
+  }
+  let prevMem = {}, memNow = {};
+
+  /** Replace a span with a one-shot text input; commit(value) runs on Enter/Tab, Esc cancels. */
+  function editInPlace(span, width, commit) {
+    if (span.querySelector && span.querySelector('input')) return;
+    const old = span.textContent;
+    const inp = el('input', 'cell' + (width > 2 ? ' pc' : ''));
+    inp.type = 'text'; inp.value = old; inp.spellcheck = false; inp.maxLength = width;
+    span.textContent = '';
+    span.appendChild(inp);
+    inp.focus(); inp.select();
+    let done = false;
+    const finish = (ok, next) => {
+      if (done) return; done = true;
+      const v = inp.value.trim();
+      span.textContent = old;
+      if (ok && v && v.toUpperCase() !== old) commit(v, next);
+    };
+    inp.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); finish(true, false); }
+      else if (e.key === 'Tab') { e.preventDefault(); finish(true, true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    inp.addEventListener('blur', () => finish(false));
+  }
+
+  $('regs').addEventListener('click', (e) => {
+    const f = e.target.closest('[data-flag]');
+    if (f) { vscode.postMessage({ type: 'flag', index: parseInt(f.dataset.flag, 10) }); return; }
+    const r = e.target.closest('[data-reg]');
+    if (r) editInPlace(r, r.dataset.reg === 'PC' ? 4 : 2, (v) => vscode.postMessage({ type: 'setreg', reg: r.dataset.reg, value: v }));
+  });
+  $('mem').addEventListener('click', (e) => {
+    const b = e.target.closest('.byte');
+    if (!b) return;
+    editInPlace(b, 2, (v, next) => {
+      vscode.postMessage({ type: 'poke', addr: b.dataset.addr, value: v });
+      if (next) pendingEdit = ((parseInt(b.dataset.addr, 16) + 1) & 0xffff).toString(16).toUpperCase().padStart(4, '0');
+    });
+  });
+  let pendingEdit = null;
+  function openPending() {
+    if (!pendingEdit) return;
+    const a = pendingEdit; pendingEdit = null;
+    const b = $('mem').querySelector('.byte[data-addr="' + a + '"]');
+    if (b) b.click();
   }
 
   $('disasm').addEventListener('click', (e) => {
@@ -277,6 +356,11 @@
       showBps(m.bps);
       showMem(m.mem.rows);
       $('memaddr').value = m.mem.start;
+      openPending();
+    } else if (m.type === 'mem') {
+      showMem(m.mem.rows);
+      $('memaddr').value = m.mem.start;
+      openPending();
     } else if (m.type === 'debugClear') {
       $('regs').textContent = '(running)';
       $('regs').classList.add('muted');

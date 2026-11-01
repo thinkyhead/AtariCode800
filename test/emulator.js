@@ -102,6 +102,17 @@ console.log('debug parsing');
   check('parseAddr', dbg.parseAddr('$0600') === 0x600 && dbg.parseAddr('0x2000') === 0x2000 && dbg.parseAddr('zz') === null && dbg.parseAddr('12345') === null);
 }
 
+console.log('debug editing');
+{
+  check('parseBytes', JSON.stringify(dbg.parseBytes('A9 05')) === '[169,5]' && JSON.stringify(dbg.parseBytes('$a9,$05')) === '[169,5]'
+    && dbg.parseBytes('') === null && dbg.parseBytes('100') === null && dbg.parseBytes('g1') === null);
+  check('parseRegValue widths', dbg.parseRegValue('PC', '2000') === 0x2000 && dbg.parseRegValue('pc', 'F6E2') === 0xf6e2
+    && dbg.parseRegValue('A', 'ff') === 255 && dbg.parseRegValue('A', '100') === null && dbg.parseRegValue('Q', '1') === null
+    && dbg.parseRegValue('PC', '12345') === null);
+  check('toggleFlag flips one flag and keeps bit 5', dbg.toggleFlag(0x34, 6) === 0x36 && dbg.toggleFlag(0x36, 6) === 0x34
+    && dbg.toggleFlag(0x20, 0) === 0xa0 && dbg.toggleFlag(0x00, 7) === 0x21);
+}
+
 // --- 2. rpc framing ------------------------------------------------------
 async function framing() {
   console.log('rpc client framing');
@@ -263,6 +274,32 @@ async function live() {
     for (let i = 0; i < 25; i++) await emu.bpAdd(0x3000 + i);
     check('25 breakpoints fit', (await emu.breakpoints()).length === 25);
     await emu.bpClear();
+
+    // --- editing memory and registers (what the Debug pane's click-to-edit sends)
+    await emu.pause();
+    await emu.poke(0x0600, [0xde, 0xad, 0xbe, 0xef]);
+    check('poke writes bytes', (await emu.dump(0x0600, 4)).toString('hex') === 'deadbeef');
+    await emu.poke(0x0601, [0x12]);
+    check('poke one byte inside', (await emu.dump(0x0600, 4)).toString('hex') === 'de12beef');
+    await emu.setReg('A', 0x7e); await emu.setReg('X', 0x01); await emu.setReg('Y', 0xff); await emu.setReg('PC', 0x2468); await emu.setReg('P', 0x35);
+    const er = await emu.regs();
+    check('setReg A/X/Y/PC/P read back', er.A === '7E' && er.X === '01' && er.Y === 'FF' && er.PC === '2468' && er.P === '35', JSON.stringify(er));
+    await emu.setReg('P', dbg.toggleFlag(0x35, 6));
+    check('flag toggle (Z) read back', (await emu.regs()).P === '37');
+    // an edited flag must affect execution, not only the readback
+    await emu.poke(0x3000, [0x69, 0x00]);                    // ADC #$00
+    await emu.setReg('A', 5); await emu.setReg('P', 0x31); await emu.setReg('PC', 0x3000);   // carry set
+    await emu.step(1); await emu.waitPaused();
+    check('edited carry flag is used by ADC (5+0+1 = 6)', (await emu.regs()).A === '06', JSON.stringify(await emu.regs()));
+    // poking while running: a display list can be edited live
+    await emu.rpc.ok('poke D40E 00');
+    await emu.rpc.ok('poke 2000 4C 00 20');                  // JMP * idle loop
+    await emu.setReg('PC', 0x2000); await emu.setReg('P', 0x30);
+    await emu.run(); await sleep(200);
+    await emu.poke(0x0610, [0x42, 0x43]);
+    await sleep(100);
+    check('poke while running lands', (await emu.dump(0x0610, 2)).toString('hex') === '4243' && !(await emu.state()).paused);
+    await emu.pause();
 
     // run a tokenized BASIC program through `load`
     const py = path.join(ROOT, 'python', 'basic.py');
