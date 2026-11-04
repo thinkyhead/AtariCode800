@@ -59,6 +59,11 @@
           "default": "",
           "description": "Directory holding cc65's stock .cfg templates. Empty auto-detects MacPorts/Homebrew."
         },
+        "ataricode800.makePath": {
+          "type": "string",
+          "default": "make",
+          "description": "The make program used to build projects created by New Atari Project."
+        },
         "ataricode800.cl65Path": {
           "type": "string",
           "default": "cl65",
@@ -175,6 +180,11 @@
         "command": "ataricode800.runInPanel",
         "title": "Run in Emulator Screen",
         "icon": "$(play-circle)"
+      },
+      {
+        "category": "AtariCode800",
+        "command": "ataricode800.newProject",
+        "title": "New Atari Project..."
       },
       {
         "category": "AtariCode800",
@@ -448,7 +458,8 @@
   },
   "homepage": "https://github.com/thinkyhead/AtariCode800#readme",
   "scripts": {
-    "test": "node test/smoke.js && node test/tokenize.js && node test/invalid.js && node test/emulator.js",
+    "test": "node test/smoke.js && node test/tokenize.js && node test/invalid.js && node test/emulator.js && node test/project.js",
+    "project": "node test/project.js",
     "emulator": "node test/emulator.js",
     "smoke": "node test/smoke.js",
     "tokenize": "node test/tokenize.js",

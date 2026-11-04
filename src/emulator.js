@@ -84,7 +84,7 @@ class Emulator extends EventEmitter {
     if (o.turbo) args.push('-turbo');
     args.push(...(o.extraArgs || []));
     args.push('-rpc', this.socketPath);
-    if (o.program) args.push('-run', o.program);
+    if (o.program) args.push(/\.car$/i.test(o.program) ? '-cart' : '-run', o.program);   // cartridges are inserted, not run
 
     const env = Object.assign({}, process.env, { SDL_VIDEODRIVER: 'dummy', SDL_AUDIODRIVER: 'dummy' });
     const proc = cp.spawn(this.binary, args, { env, stdio: ['ignore', 'ignore', 'pipe'] });

@@ -342,7 +342,7 @@ async function runInPanel(context) {
   if (lang === 'ataribasic') {
     program = await basic.buildCurrent(context, { quiet: true });
     wantBasic = true;
-  } else if (lang === 'asm6502' || lang === 'c') {
+  } else if (lang === 'asm6502' || lang === 'c' || asm.findProject(ed.document.fileName)) {
     program = await asm.build();
     wantBasic = false;
   } else {

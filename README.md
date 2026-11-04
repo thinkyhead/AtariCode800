@@ -29,6 +29,11 @@ Atari BASIC, 6502 assembly, and C.
   programs.
 - **Assemble 6502 code.** Build `.s`/`.asm` files with ca65 and ld65, then run
   the result.
+- **Start an assembly or C project.** *New Atari Project…* asks for a
+  language (assembly or C) and the kind of binary (a boot/autorun `.xex`, a
+  DOS command `.com`, or an 8K cartridge `.car`) and writes the linker config
+  (the memory map), a Makefile and a working demo program: a color-cycling tunnel in 160x96, 4-color graphics (the same as BASIC's GRAPHICS 7). Building and running
+  any file in the project then uses that Makefile. Needs cc65 and `make`.
 
 ## Quick start
 

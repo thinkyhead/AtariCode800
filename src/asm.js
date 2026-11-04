@@ -30,6 +30,7 @@ const vscode = require('vscode');
 const cp = require('child_process');
 const path = require('path');
 const fs = require('fs');
+const project = require('./project');
 
 const ASM_EXT = ['.s', '.asm', '.inc', '.a65', '.6502'];
 
@@ -90,6 +91,48 @@ function findStockConfig() {
 }
 
 /**
+ * The project a file belongs to: the nearest folder above it whose Makefile was written by
+ * New Atari Project. Returns { root, output } (output is an absolute path) or null.
+ */
+function findProject(file) {
+  let dir = path.dirname(file);
+  for (;;) {
+    const mk = path.join(dir, 'Makefile');
+    if (fs.existsSync(mk)) {
+      let text = '';
+      try { text = fs.readFileSync(mk, 'utf8'); } catch (e) { /* unreadable */ }
+      const out = project.parseOutput(text);
+      if (out) return { root: dir, output: path.join(dir, out) };
+    }
+    const up = path.dirname(dir);
+    if (up === dir) return null;
+    dir = up;
+  }
+}
+
+/** Build a generated project with make. Returns the output path, or null on failure. */
+async function buildProject(proj) {
+  out().show(true);
+  out().appendLine(`--- Building project ${path.basename(proj.root)} ---`);
+  try {
+    await runTool(String(cfg('makePath', 'make')).trim() || 'make', [], proj.root);
+  } catch (e) {
+    out().appendLine(`BUILD FAILED: ${e.message}`);
+    vscode.window.showErrorMessage(`AtariCode800 build failed: ${e.message}`);
+    return null;
+  }
+  if (!fs.existsSync(proj.output)) {
+    const msg = `make finished but ${path.basename(proj.output)} was not produced`;
+    out().appendLine(`BUILD FAILED: ${msg}`);
+    vscode.window.showErrorMessage(`AtariCode800: ${msg}`);
+    return null;
+  }
+  out().appendLine(`Built ${proj.output}`);
+  vscode.window.showInformationMessage(`AtariCode800: built ${path.basename(proj.output)}`);
+  return proj.output;
+}
+
+/**
  * Build the active file for the Atari 800.
  * Returns the output binary path, or null on failure.
  */
@@ -99,6 +142,9 @@ async function build() {
 
   const file = ed.document.fileName;
   if (ed.document.isDirty) await ed.document.save();
+
+  const proj = findProject(file);
+  if (proj) return buildProject(proj);
 
   const dir = path.dirname(file);
   const ext = path.extname(file).toLowerCase();
@@ -190,7 +236,7 @@ async function buildAndRun() {
   for (const opt of String(cfg('emulatorOptions', '')).split(/\s+/).filter(Boolean)) {
     args.push(opt);
   }
-  args.push('-run', bin);
+  if (/\.car$/i.test(bin)) args.push('-cart', bin); else args.push('-run', bin);
 
   out().appendLine(`> ${cfg('emulatorPath', 'atari800')} ${args.join(' ')}`);
   const proc = cp.spawn(cfg('emulatorPath', 'atari800'), args,
@@ -202,4 +248,4 @@ async function buildAndRun() {
   proc.unref();
 }
 
-module.exports = { build, buildAndRun, findLinkConfig, findStockConfig, ASM_EXT };
+module.exports = { build, buildAndRun, findLinkConfig, findStockConfig, findProject, ASM_EXT };
