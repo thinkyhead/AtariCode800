@@ -34,6 +34,13 @@ Atari BASIC, 6502 assembly, and C.
   DOS command `.com`, or an 8K cartridge `.car`) and writes the linker config
   (the memory map), a Makefile and a working demo program: a color-cycling tunnel in 160x96, 4-color graphics (the same as BASIC's GRAPHICS 7). Building and running
   any file in the project then uses that Makefile. Needs cc65 and `make`.
+- **Write a routine for `USR` or page 6.** Choose the *RAW* kind in *New Atari
+  Project…* for plain machine code with no file header. `make check` proves it is
+  relocatable (it works wherever it lands), and `make usr`, `make data`,
+  `make hex` and `make carray` turn the result into a BASIC string for
+  `USR(ADR(...))`, `DATA` lines with a POKE loader, a hex type-in listing with a
+  checksum per line, or a C array. *Convert Binary to Data…* does the same for
+  any binary file.
 
 ## Quick start
 

@@ -34,15 +34,19 @@ function readStockConfigs() {
 
 /** Exposed for tests: the prompts, with the picks made by whoever calls. */
 async function newProject() {
-  const langPick = await vscode.window.showQuickPick(
-    Object.entries(project.LANGS).map(([lang, l]) => ({ lang, label: l.label })),
-    { title: 'New Atari Project (1/3): language', placeHolder: 'What will you write it in?' });
-  if (!langPick) return;
-
   const targetPick = await vscode.window.showQuickPick(
     Object.entries(project.TARGETS).map(([target, t]) => ({ target, label: t.label, detail: t.detail })),
-    { title: 'New Atari Project (2/3): kind of binary', placeHolder: 'What should it build?' });
+    { title: 'New Atari Project (1/3): kind of binary', placeHolder: 'What should it build?' });
   if (!targetPick) return;
+
+  // A raw routine has to be relocatable, so it is assembly; the others can be assembly or C.
+  let langPick = { lang: 'asm', label: project.LANGS.asm.label };
+  if (targetPick.target !== 'raw') {
+    langPick = await vscode.window.showQuickPick(
+      Object.entries(project.LANGS).map(([lang, l]) => ({ lang, label: l.label })),
+      { title: 'New Atari Project (2/3): language', placeHolder: 'What will you write it in?' });
+    if (!langPick) return;
+  }
 
   const name = await vscode.window.showInputBox({
     title: 'New Atari Project (3/3): name',

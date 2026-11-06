@@ -102,11 +102,11 @@ async function commandTests() {
     },
     commands: { executeCommand: async () => {} }, Uri: { file: (p) => ({ fsPath: p }) },
   });
-  for (const [langRe, targetRe, mainFile, other] of [[/^Assembly/, /^XEX/, 'main.s', 'main.c'], [/^C /, /^COM/, 'main.c', 'main.s']]) {
+  for (const [langRe, targetRe, mainFile, other] of [[/^Assembly/, /^XEX/, 'main.s', 'main.c'], [/^C /, /^COM/, 'main.c', 'main.s']]) {      // [language, kind, ...]
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ac800-cmd-'));
     const saved = Module._load;
     Module._load = function (request, parent, isMain) {
-      return request === 'vscode' ? vscodeStub(root, [langRe, targetRe]) : saved.apply(this, [request, parent, isMain]);
+      return request === 'vscode' ? vscodeStub(root, [targetRe, langRe]) : saved.apply(this, [request, parent, isMain]);
     };
     delete require.cache[require.resolve('../src/newproject')];
     try {
@@ -115,6 +115,26 @@ async function commandTests() {
       check(`${langRe}: writes ${mainFile}, not ${other}`, fs.existsSync(path.join(dir, 'src', mainFile)) && !fs.existsSync(path.join(dir, 'src', other)));
       const mk = fs.readFileSync(path.join(dir, 'Makefile'), 'utf8');
       check(`${langRe}: Makefile uses the matching tools`, langRe.source === '^Assembly' ? /LD65\)/.test(mk) && !/CL65\) -t/.test(mk) : /CL65\) -t/.test(mk));
+    } finally { Module._load = saved; fs.rmSync(root, { recursive: true, force: true }); }
+  }
+  // a raw routine skips the language question (it is always assembly)
+  {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ac800-cmd-'));
+    const saved = Module._load;
+    let asked = 0;
+    Module._load = function (request, parent, isMain) {
+      if (request !== 'vscode') return saved.apply(this, [request, parent, isMain]);
+      const stub = vscodeStub(root, [/^RAW/]);
+      const pick = stub.window.showQuickPick;
+      stub.window.showQuickPick = async (...a) => { asked++; return pick(...a); };
+      return stub;
+    };
+    delete require.cache[require.resolve('../src/newproject')];
+    try {
+      await require('../src/newproject').newProject();
+      const dir = path.join(root, 'demo');
+      check('RAW: only the kind is asked, no language', asked === 1);
+      check('RAW: writes a relocatable-routine project', fs.existsSync(path.join(dir, 'src', 'main.s')) && fs.existsSync(path.join(dir, 'tools', 'bin2data.py')) && fs.existsSync(path.join(dir, 'demo.cfg')));
     } finally { Module._load = saved; fs.rmSync(root, { recursive: true, force: true }); }
   }
 }
@@ -134,7 +154,7 @@ async function main() {
 
   try {
     for (const lang of ['asm', 'c']) {
-      for (const target of Object.keys(TARGETS)) {
+      for (const target of Object.keys(TARGETS).filter((x) => x !== 'raw')) {      // raw routines: test/bindata.js
         const label = `${lang}/${target}`;
         if (process.env.ONLY && process.env.ONLY !== label) continue;
         const name = `hello${lang === 'c' ? 'c' : 'a'}`;

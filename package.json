@@ -188,6 +188,11 @@
       },
       {
         "category": "AtariCode800",
+        "command": "ataricode800.convertBinary",
+        "title": "Convert Binary to Data..."
+      },
+      {
+        "category": "AtariCode800",
         "command": "ataricode800.inspect",
         "title": "Open BASIC Inspector",
         "icon": "$(search)"
@@ -248,6 +253,11 @@
         }
       ],
       "explorer/context": [
+        {
+          "command": "ataricode800.convertBinary",
+          "when": "resourceExtname =~ /^\\.(bin|rom)$/i",
+          "group": "navigation@6"
+        },
         {
           "command": "ataricode800.importUlst",
           "when": "resourceExtname =~ /^\\.(lst|bas)$/i",
@@ -458,7 +468,8 @@
   },
   "homepage": "https://github.com/thinkyhead/AtariCode800#readme",
   "scripts": {
-    "test": "node test/smoke.js && node test/tokenize.js && node test/invalid.js && node test/emulator.js && node test/project.js",
+    "test": "node test/smoke.js && node test/tokenize.js && node test/invalid.js && node test/emulator.js && node test/project.js && node test/bindata.js",
+    "bindata": "node test/bindata.js",
     "project": "node test/project.js",
     "emulator": "node test/emulator.js",
     "smoke": "node test/smoke.js",

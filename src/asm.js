@@ -92,7 +92,8 @@ function findStockConfig() {
 
 /**
  * The project a file belongs to: the nearest folder above it whose Makefile was written by
- * New Atari Project. Returns { root, output } (output is an absolute path) or null.
+ * New Atari Project. Returns { root, output, load } (output is an absolute path; load is the
+ * address of a raw routine, else null) or null.
  */
 function findProject(file) {
   let dir = path.dirname(file);
@@ -102,7 +103,7 @@ function findProject(file) {
       let text = '';
       try { text = fs.readFileSync(mk, 'utf8'); } catch (e) { /* unreadable */ }
       const out = project.parseOutput(text);
-      if (out) return { root: dir, output: path.join(dir, out) };
+      if (out) return { root: dir, output: path.join(dir, out), load: project.parseLoad(text) };
     }
     const up = path.dirname(dir);
     if (up === dir) return null;
@@ -227,6 +228,12 @@ async function build() {
 async function buildAndRun() {
   const bin = await build();
   if (!bin) return;
+  const ed = vscode.window.activeTextEditor;
+  const proj = ed ? findProject(ed.document.fileName) : null;
+  if (proj && proj.load !== null) {
+    vscode.window.showInformationMessage('AtariCode800: a raw routine is not a program. Use Run in Emulator Screen to load it into memory, or make usr / data / hex to put it in a BASIC program.');
+    return;
+  }
 
   const args = [];
   const model = String(cfg('emulatorModel', '-atari')).trim();

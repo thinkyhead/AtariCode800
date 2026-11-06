@@ -17,6 +17,7 @@ const invalid = require('./invalid');
 const importer = require('./importer');
 const screen = require('./screen');
 const newproject = require('./newproject');
+const bindata = require('./bindata');
 
 /** Build/Run dispatch on the active document's language.
  *  BASIC goes through the Python tokenizer; asm and C go to the cc65 tools. */
@@ -38,6 +39,7 @@ function activate(context) {
   reg('ataricode800.screen', () => screen.open(context));
   reg('ataricode800.runInPanel', () => screen.runInPanel(context));
   reg('ataricode800.newProject', () => newproject.newProject());
+  reg('ataricode800.convertBinary', (uri) => bindata.convertBinary(context, uri));
 
   atascii.register(context);
   invalid.register(context);

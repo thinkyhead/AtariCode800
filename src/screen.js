@@ -67,6 +67,7 @@ async function ensureEmulator(context, want) {
   }
   const o = emu.options;
   const same = emu.running && o && !!o.basic === !!want.basic;
+  if (same && want.inject) { await injectRoutine(want.inject, false); return true; }
   if (same && !want.program) return true;
   if (same && want.program) {                         // reuse: just load the program
     await emu.load(want.program);
@@ -88,7 +89,28 @@ async function ensureEmulator(context, want) {
   }
   await sendPalette();
   afterLoad();
+  if (want.inject) await injectRoutine(want.inject, true);
   return true;
+}
+
+/**
+ * Put a raw routine straight into emulated memory (no file loading) and say how to call it.
+ * A freshly started emulator is still clearing memory, so wait for the READY prompt first.
+ */
+async function injectRoutine(inj, fresh) {
+  try {
+    if (fresh) {
+      post({ type: 'status', text: 'Waiting for BASIC...' });
+      await emu.waitForReady();
+    }
+    const bytes = fs.readFileSync(inj.file);
+    await emu.inject(inj.addr, bytes);
+    const hex = inj.addr.toString(16).toUpperCase().padStart(4, '0');
+    post({ type: 'status', text: `Loaded ${bytes.length} bytes at $${hex} (${inj.addr}). Try: PRINT USR(${inj.addr})  -  add arguments after the address.` });
+    await refreshMem();
+  } catch (e) {
+    post({ type: 'status', text: `Could not load the routine: ${e.message}` });
+  }
 }
 
 function afterLoad() {
@@ -350,10 +372,15 @@ async function runInPanel(context) {
     return;
   }
   if (!program) return;
+  // A raw routine is not a program: put it into memory at its address and leave BASIC at the prompt.
+  const proj = lang === 'ataribasic' ? null : asm.findProject(ed.document.fileName);
+  const want = proj && proj.load !== null
+    ? { basic: true, inject: { addr: proj.load, file: program } }
+    : { basic: wantBasic, program };
   const wasOpen = !!panel;
   open(context);
-  if (wasOpen) await ensureEmulator(context, { basic: wantBasic, program });
-  else pendingWant = { basic: wantBasic, program };   // the panel asks for it when ready
+  if (wasOpen) await ensureEmulator(context, want);
+  else pendingWant = want;                            // the panel asks for it when ready
 }
 
 function dispose() {

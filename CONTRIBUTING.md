@@ -89,3 +89,23 @@ at $3F00, screen memory at $4000 (3840 bytes, 40 bytes/row; chosen so it does no
 band table computed by the assembler (`.repeat`), and the four shadow color registers stepped 10 times a second (`STEP_FRAMES` = 6 video frames; hue drifts every fourth step,
 brightness steps around the bands; 50 Hz PAL machines run 8.3 steps a second). A COM runs 40 steps, about four seconds, restores the OS display list and colors, and returns.
 Booting takes a few real seconds in the emulator when not in turbo (the OS memory test), so wait before looking.
+
+## Raw routines and binary-to-text (RAW target, Convert Binary to Data)
+
+`scripts/bin2data.py FORMAT FILE` is the one converter: `carray`, `usr`, `data`, `hex`. Generated RAW projects carry a copy in
+`tools/bin2data.py` (read from `scripts/` at generation time), and the *Convert Binary to Data* command runs the same file, so
+`make usr` and the command agree. The usr string uses the atascii.py mapping (private-use U+E000+byte, U+E080+byte for inverse);
+bytes `$22` (quote) and `$9B` (EOL) cannot be inside a literal and are reported with offsets - use data or hex for such code.
+Long routines become `DIM C$(n)` plus `C$(LEN(C$)+1)="..."` appends of at most 90 characters (a logical line is 120).
+
+RAW projects: `NAME.cfg` has one memory area at `%S` (default `$0600`, 256 bytes) with no file format, so the output has no header.
+`make check` links the code again with `-S 0x0700` and compares: identical bytes means relocatable; any absolute reference to the
+routine's own labels (JMP/JSR/LDA label) changes bytes and fails. The Makefile carries `# ataricode800-load: 0600`;
+Run in Emulator Screen then starts BASIC, waits for READY (the OS clears memory while starting), and writes the bytes into memory
+over the RPC socket (`Emulator.inject`) instead of loading a file, and tells the user how to call it.
+
+Facts: USR pushes the argument count, then each argument high byte first, the first argument first; the result goes back in
+FR0 ($D4/$D5). The BASIC left margin is 2, so the screen text starts at column 2 (match `/^\s*READY/`).
+`test/bindata.js` checks every format decodes to the original bytes, builds a RAW project, rejects non-relocatable code, runs the
+usr, data and hex variants in a real emulator (USR(21) = 42), checks that damaged DATA / hex lines are caught, and injects
+the routine directly into memory. Not done: Sublime parity for the command (the Makefile route works in any editor), a PAL-aware demo.

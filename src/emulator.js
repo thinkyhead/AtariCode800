@@ -158,6 +158,34 @@ class Emulator extends EventEmitter {
     return this._ok(`poke ${addr.toString(16)} ${bytes.map((b) => b.toString(16).padStart(2, '0')).join(' ')}`);
   }
   setReg(name, value) { return this._ok(`setreg ${name} ${value.toString(16)}`); }
+  /** Write a Buffer into emulated memory, a few bytes at a time (one command line each). */
+  async inject(addr, buf, chunk = 32) {
+    for (let i = 0; i < buf.length; i += chunk) {
+      await this.poke(addr + i, [...buf.subarray(i, Math.min(buf.length, i + chunk))]);
+    }
+  }
+
+  /** The 40x24 text screen as a string (OS screen codes -> ASCII), 24 lines. Text modes only. */
+  async screenText() {
+    const lo = parseInt(await this.peek(0x58, 1), 16);
+    const hi = parseInt(await this.peek(0x59, 1), 16);
+    const bytes = (await this.peek(lo | (hi << 8), 0x3c0)).split(' ').map((h) => parseInt(h, 16));
+    const chars = bytes.map((c) => { c &= 0x7f; return String.fromCharCode(c < 0x40 ? c + 0x20 : c < 0x60 ? c - 0x40 : c); });
+    const lines = [];
+    for (let i = 0; i < 24; i++) lines.push(chars.slice(i * 40, i * 40 + 40).join('').replace(/\s+$/, ''));
+    return lines.join('\n');
+  }
+
+  /** Wait until BASIC shows its READY prompt (the OS clears memory while it starts, so poke only after). */
+  async waitForReady(timeoutMs = 20000) {
+    const end = Date.now() + timeoutMs;
+    for (;;) {
+      if (/^\s*READY/m.test(await this.screenText())) return;
+      if (Date.now() > end) throw new Error('BASIC did not reach READY');
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }
+
   async breakpoints() { return dbg.parseBreakpoints((await this._ok('bp')).toString('latin1')); }
   bpAdd(addr) { return this._ok(`bp ${addr.toString(16)}`); }
   bpRemove(addr) { return this._ok(`bp ${addr.toString(16)} clear`); }
