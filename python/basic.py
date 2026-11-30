@@ -505,7 +505,9 @@ def list_program_from_st(start=0, end=32767, abbrev=args_abbrev, colorify=None):
             p = disp
 
         for si, start in enumerate(stmt_starts):
-            if si:
+            # A statement following THEN has no separator: IF just ends after
+            # its cTHEN, so only print ':' if the previous one ended in cEOS.
+            if si and stmt[start - 2] == 0x14:
                 colorize(':', color=token_color['command'], end='')
             i = start
             cmd_tok = stmt[i] ; i += 1
