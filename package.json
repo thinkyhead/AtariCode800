@@ -2,7 +2,7 @@
   "name": "ataricode800",
   "displayName": "AtariCode800",
   "description": "Atari 400/800 programming: Atari BASIC and 6502 assembly with syntax coloring, themes, and one-click build and run in the atari800 emulator.",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "publisher": "thinkyhead",
   "icon": "images/icon.png",
   "license": "MIT",
