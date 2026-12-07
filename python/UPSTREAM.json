@@ -1,0 +1,16 @@
+{
+  "repo": "https://github.com/thinkyhead/6502-Tools",
+  "path": "Sublime/AtariTools/basic",
+  "tag": null,
+  "commit": "2c854c87576dec144730c6e6d64bc8aa060611c1",
+  "files": {
+    "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "ataribasic.py": "5679618f04d59c57a3453fd2445d794c9d9b0ad0d3af29bed0a4b9243f9b5fee",
+    "ataribasic_syntax.py": "aa2cd4e501b39f12f70843be58db1f89c0baa1302d7d4bb9d79ebd10ca746abd",
+    "ataridefs.py": "8295858f8da5594499f333718f9d44aedba96c91d88bcfdd81ca79df76735393",
+    "atascii.py": "63ecd0abe831077de9b20bef2f6f22292db36dcc16bd290cd7b561dc6a59d650",
+    "basic.py": "c7b08921d5e3cef2e8efda54d9f44ebaeb94c41dce9d61e7980d3e431c4a2b4c",
+    "import_ulst.py": "0a88c46fd4459055792f56a36f7aaf92cf536d597b5babe014bc0798ef8e0d00",
+    "statement_table.py": "097bf4c134277b7f5a336857cede3b51389fa84b35ea394118bebf41705ae180"
+  }
+}

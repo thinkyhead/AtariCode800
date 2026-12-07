@@ -18,14 +18,13 @@ function config() {
 }
 
 /**
- * Locate basic.py. Preference order:
- *   1. the ataricode800.basicToolPath setting
- *   2. the copy bundled in the extension (python/basic.py)
- *   3. a sibling 6502-Tools checkout, for shared-development convenience
+ * Locate basic.py: the ataricode800.basicToolPath setting if it points at a
+ * real file, otherwise the tokenizer bundled with the extension (python/).
  *
- * In this repo python/ holds REAL files, not a symlink: a .vsix cannot
- * contain a link that escapes the extension root, so the tokenizer is
- * vendored here and synced with tools/sync_tokenizer.sh.
+ * There is deliberately no other fallback: the extension never reaches into a
+ * developer's checkout of another repository. python/ holds REAL files (a .vsix
+ * cannot contain a link out of its root) pinned by python/UPSTREAM.json and
+ * managed with tools/sync_tokenizer.sh.
  */
 function basicToolPath(context) {
   const configured = config().get('basicToolPath', '');
@@ -33,11 +32,6 @@ function basicToolPath(context) {
 
   const bundled = path.join(context.extensionPath, 'python', 'basic.py');
   if (fs.existsSync(bundled)) return bundled;
-
-  const shared = path.join(
-    context.extensionPath, '..', '6502-Tools',
-    'Sublime', 'AtariTools', 'basic', 'basic.py');
-  if (fs.existsSync(shared)) return path.resolve(shared);
 
   return null;
 }

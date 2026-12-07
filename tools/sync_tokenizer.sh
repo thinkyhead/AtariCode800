@@ -1,38 +1,38 @@
 #!/usr/bin/env bash
 #
-# Sync the vendored Python tokenizer with its canonical home.
+# Vendored tokenizer: pin, verify and update python/.
 #
-# CANONICAL SOURCE OF TRUTH:
-#   6502-Tools/Sublime/AtariTools/basic
+# The tokenizer's home is the 6502-Tools repo (Sublime/AtariTools/basic). This
+# repo carries a COPY in python/ (a .vsix cannot hold a symlink out of its
+# root) and PINS it: python/UPSTREAM.json records the 6502-Tools tag/commit it
+# came from and a SHA-256 for every file. Nothing here depends on whatever
+# branch or uncommitted edits happen to be in a local 6502-Tools checkout.
 #
-# Everything else -- this repo's python/, any Sublime Packages deploy -- is a
-# COPY and must match it. python/ holds REAL files here, not a symlink: a .vsix
-# cannot contain a link that escapes the extension root, and a clean checkout
-# cannot be relied on to have a sibling repo.
-#
-# Normal direction is canonical -> here. If you edit python/ directly (a
-# convenience during extension work), --push sends those edits back to the
-# canonical copy so the Sublime plugin and this extension never diverge. Test
-# in BOTH editors after a push.
-#
-# Longer term the plan is to port the tokenizer to JavaScript so the extension
-# can tokenize in-process with no Python, no shell-out, and no sync at all.
-# Until that port is proven byte-for-byte against the ROM corpus, Python stays
-# canonical and this script is the seam.
+# Normal flow: tag a release in 6502-Tools, then here run
+#     tools/sync_tokenizer.sh --from <tag>
+# and commit python/ together with python/UPSTREAM.json.
 #
 # Usage:
-#   tools/sync_tokenizer.sh            # pull:  canonical -> python/
-#   tools/sync_tokenizer.sh --check    # report drift either way, change nothing
-#   tools/sync_tokenizer.sh --push     # push:  python/ -> canonical (asks first)
-#   tools/sync_tokenizer.sh --diff     # show what differs
-#   SRC=/path/to/basic tools/sync_tokenizer.sh
+#   tools/sync_tokenizer.sh --check            verify python/ against UPSTREAM.json
+#                                              (offline; this is what npm test runs)
+#   tools/sync_tokenizer.sh --from REF         copy the files at REF (tag preferred) from
+#                                              the 6502-Tools git history, rewrite UPSTREAM.json
+#   tools/sync_tokenizer.sh --diff [REF]       diff python/ against REF (default: the pinned commit)
+#   tools/sync_tokenizer.sh --push             DEVELOPER ONLY: copy python/ over the 6502-Tools
+#                                              WORKING TREE (asks first). Prefer fixing in 6502-Tools.
 #
+# Environment: TOOLS_REPO=/path/to/6502-Tools   (default ~/Projects/Retro/6502-Tools)
+#
+# Longer term the tokenizer is meant to live in its own repository (see the
+# llm-wiki page projects/atari-tokenizer-repo-split) or be ported to JS.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(dirname "$HERE")"
 DST="$ROOT/python"
-SRC="${SRC:-$HOME/Projects/Retro/6502-Tools/Sublime/AtariTools/basic}"
+MANIFEST="$DST/UPSTREAM.json"
+TOOLS_REPO="${TOOLS_REPO:-$HOME/Projects/Retro/6502-Tools}"
+SUBPATH="Sublime/AtariTools/basic"
 
 # The runtime dependency set, verified by importing basic.py standalone.
 # Anything not listed here (test_*.py, tkbasic.py, basic-may/, archive/) is
@@ -48,102 +48,118 @@ FILES=(
   import_ulst.py
 )
 
-if [[ ! -d "$SRC" ]]; then
-  echo "error: canonical source not found: $SRC" >&2
-  echo "       set SRC=/path/to/AtariTools/basic" >&2
-  exit 2
-fi
+die() { echo "error: $*" >&2; exit 2; }
 
-mode=pull
+need_repo() {
+  git -C "$TOOLS_REPO" rev-parse --git-dir >/dev/null 2>&1 \
+    || die "no 6502-Tools git repo at $TOOLS_REPO (set TOOLS_REPO=...)"
+}
+
+pinned_commit() {
+  python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["commit"])' "$MANIFEST"
+}
+
+verify_manifest() {
+  python3 - "$DST" "$MANIFEST" <<'EOF'
+import hashlib, json, os, sys
+dst, mf = sys.argv[1:3]
+if not os.path.exists(mf):
+    print("error: python/UPSTREAM.json is missing -- run: tools/sync_tokenizer.sh --from <tag>"); sys.exit(1)
+m = json.load(open(mf))
+bad = 0
+for name, want in sorted(m["files"].items()):
+    p = os.path.join(dst, name)
+    got = hashlib.sha256(open(p, "rb").read()).hexdigest() if os.path.exists(p) else None
+    if got != want:
+        print("  DRIFT  %-24s %s" % (name, "missing" if got is None else "differs from the pinned copy"))
+        bad += 1
+extra = sorted(f for f in os.listdir(dst) if f.endswith(".py") and f not in m["files"])
+for f in extra:
+    print("  EXTRA  %-24s not in UPSTREAM.json" % f); bad += 1
+if bad:
+    print("python/ does not match its pin (%s). Re-sync with --from, or never edit python/ by hand." % (m.get("tag") or m["commit"][:10]))
+    sys.exit(1)
+print("python/ matches its pin: %s (%s)" % (m.get("tag") or "no tag", m["commit"][:10]))
+EOF
+}
+
+mode=check
+ref=""
 case "${1:-}" in
-  --check) mode=check ;;
-  --push)  mode=push ;;
-  --diff)  mode=diff ;;
-  '')      mode=pull ;;
-  *) echo "error: unknown option: $1" >&2; exit 2 ;;
+  ''|--check) mode=check ;;
+  --from) mode=from; ref="${2:-}"; [[ -n "$ref" ]] || die "--from needs a tag or commit" ;;
+  --diff) mode=diff; ref="${2:-}" ;;
+  --push) mode=push ;;
+  *) die "unknown option: $1" ;;
 esac
 
-for f in "${FILES[@]}"; do
-  [[ -f "$SRC/$f" ]] || { echo "error: missing from canonical source: $f" >&2; exit 2; }
-done
-
-# Which files differ, and (for --check) which side is newer. Being told the
-# direction matters: a stale copy and an unpushed edit look identical to cmp.
-changed=()
-for f in "${FILES[@]}"; do
-  if [[ ! -f "$DST/$f" ]] || ! cmp -s "$SRC/$f" "$DST/$f"; then
-    changed+=("$f")
-  fi
-done
-
 case "$mode" in
-  diff)
-    if (( ${#changed[@]} == 0 )); then
-      echo "no differences"
-      exit 0
-    fi
-    for f in "${changed[@]}"; do
-      echo "=== $f  (< canonical | > python/) ==="
-      diff "$SRC/$f" "$DST/$f" || true
-    done
-    exit 0
+  check)
+    verify_manifest
     ;;
 
-  check)
-    if (( ${#changed[@]} == 0 )); then
-      echo "python/ matches canonical: $SRC"
-      exit 0
+  from)
+    need_repo
+    commit="$(git -C "$TOOLS_REPO" rev-parse --verify "$ref^{commit}")" || die "unknown ref: $ref"
+    tag="$(git -C "$TOOLS_REPO" describe --tags --exact-match "$commit" 2>/dev/null || true)"
+    if [[ -z "$tag" ]]; then
+      echo "warning: $ref is not a release tag; recording commit ${commit:0:10} only." >&2
+      echo "         Tag it in 6502-Tools and re-run --from <tag> to pin a release." >&2
     fi
-    for f in "${changed[@]}"; do
-      newer=same
-      [[ "$SRC/$f" -nt "$DST/$f" ]] && newer="canonical newer -- run: tools/sync_tokenizer.sh"
-      [[ "$DST/$f" -nt "$SRC/$f" ]] && newer="python/ newer -- run: tools/sync_tokenizer.sh --push"
-      printf '  DRIFT  %-24s %s\n' "$f" "$newer"
+    mkdir -p "$DST"
+    for f in "${FILES[@]}"; do
+      git -C "$TOOLS_REPO" cat-file -e "$commit:$SUBPATH/$f" 2>/dev/null \
+        || die "$f does not exist at $ref in $SUBPATH"
+      git -C "$TOOLS_REPO" show "$commit:$SUBPATH/$f" > "$DST/$f"
+      echo "  copied $f"
     done
-    exit 1
+    python3 - "$DST" "$MANIFEST" "$commit" "$tag" "$SUBPATH" "${FILES[@]}" <<'EOF'
+import hashlib, json, sys
+dst, mf, commit, tag, sub = sys.argv[1:6]
+files = sys.argv[6:]
+json.dump({
+    "repo": "https://github.com/thinkyhead/6502-Tools",
+    "path": sub,
+    "tag": tag or None,
+    "commit": commit,
+    "files": {f: hashlib.sha256(open(dst + "/" + f, "rb").read()).hexdigest() for f in sorted(files)},
+}, open(mf, "w"), indent=2)
+open(mf, "a").write("\n")
+EOF
+    echo "pinned: ${tag:-no tag} (${commit:0:10})"
+    # Prove the vendored copy actually works on its own. A missing dependency is
+    # invisible until something imports it, so exercise a real tokenize.
+    tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+    printf '10 A$="HI"\n20 PRINT A$(1,2)\n' > "$tmp/t.LST"
+    if ( cd "$DST" && python3 -B basic.py --json "$tmp/t.LST" >/dev/null ); then
+      echo "verified: vendored tokenizer runs standalone"
+    else
+      echo "error: vendored tokenizer FAILED to run -- a dependency is missing" >&2; exit 1
+    fi
+    ;;
+
+  diff)
+    need_repo
+    [[ -n "$ref" ]] || ref="$(pinned_commit)"
+    commit="$(git -C "$TOOLS_REPO" rev-parse --verify "$ref^{commit}")" || die "unknown ref: $ref"
+    any=0
+    for f in "${FILES[@]}"; do
+      if ! git -C "$TOOLS_REPO" show "$commit:$SUBPATH/$f" 2>/dev/null | diff -u --label "$ref:$f" --label "python/$f" - "$DST/$f"; then any=1; fi
+    done
+    (( any )) || echo "no differences from $ref"
     ;;
 
   push)
-    if (( ${#changed[@]} == 0 )); then
-      echo "nothing to push; python/ already matches canonical"
-      exit 0
-    fi
-    echo "About to overwrite the CANONICAL tokenizer at:"
-    echo "  $SRC"
-    echo "with this repo's copies of:"
+    SRC="$TOOLS_REPO/$SUBPATH"
+    [[ -d "$SRC" ]] || die "no working tree at $SRC"
+    changed=()
+    for f in "${FILES[@]}"; do cmp -s "$SRC/$f" "$DST/$f" || changed+=("$f"); done
+    (( ${#changed[@]} )) || { echo "nothing to push"; exit 0; }
+    echo "About to overwrite the 6502-Tools WORKING TREE at: $SRC"
     printf '  %s\n' "${changed[@]}"
-    echo
-    echo "The Sublime plugin uses those files too. Re-run the 6502-Tools gates"
-    echo "(test_corpus.py, regression_check.py) and test in Sublime afterwards."
+    echo "Afterwards: commit and tag there, re-run its gates, and re-pin here with --from <tag>."
     read -r -p "Proceed? [y/N] " reply
     [[ "$reply" == [yY]* ]] || { echo "aborted"; exit 1; }
-    for f in "${changed[@]}"; do
-      cp "$DST/$f" "$SRC/$f"
-      echo "  pushed $f"
-    done
-    echo
-    echo "Now run, in the 6502-Tools repo:"
-    echo "  python3 -B agents/test_corpus.py && python3 -B agents/regression_check.py"
-    exit 0
+    for f in "${changed[@]}"; do cp "$DST/$f" "$SRC/$f"; echo "  pushed $f"; done
     ;;
 esac
-
-# --- pull (default) ---------------------------------------------------
-for f in "${changed[@]}"; do
-  mkdir -p "$DST"
-  cp "$SRC/$f" "$DST/$f"
-  echo "  copied $f"
-done
-(( ${#changed[@]} )) || echo "python/ already matches canonical: $SRC"
-
-# Prove the vendored copy actually works on its own. A missing dependency is
-# invisible until something imports it, so exercise a real tokenize.
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
-printf '10 A$="HI"\n20 PRINT A$(1,2)\n' > "$tmp/t.LST"
-if ( cd "$DST" && python3 -B basic.py --json "$tmp/t.LST" >/dev/null ); then
-  echo "verified: vendored tokenizer runs standalone"
-else
-  echo "error: vendored tokenizer FAILED to run -- a dependency is missing" >&2
-  exit 1
-fi

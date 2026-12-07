@@ -10,17 +10,30 @@ npm run package     # build a .vsix (requires vsce)
 ## The vendored tokenizer
 
 `python/` holds a **real copy** of the Python tokenizer, not a symlink: a
-`.vsix` cannot contain a link that escapes the extension root. Its canonical
-home is the Sublime plugin in the [`6502-Tools`][tools] repo, where the corpus
-gate and the ROM-reference harnesses live.
+`.vsix` cannot contain a link that escapes the extension root. Its home is the
+Sublime plugin in the [`6502-Tools`][tools] repo, where the corpus gate and the
+ROM-reference harnesses live.
+
+The copy is **pinned**, not synced to whatever is checked out locally:
+`python/UPSTREAM.json` records the 6502-Tools tag (or commit) it came from and a
+SHA-256 for each file. `npm test` verifies the files against that pin, offline,
+so a clean clone and CI behave like your machine. The extension itself only ever
+runs the bundled copy (or the `basicToolPath` setting); it never looks for a
+6502-Tools checkout.
 
 ```sh
-npm run sync:check  # report drift against the canonical copy
-npm run sync        # copy it in and verify it runs standalone
+npm run sync:check          # verify python/ against its pin (what npm test does)
+npm run sync -- v1.2.0      # re-pin to a 6502-Tools tag (or commit) and verify it runs standalone
+tools/sync_tokenizer.sh --diff [REF]   # compare python/ with a ref (default: the pin)
 ```
 
-Only the seven files the tokenizer actually imports are vendored; the
-development scripts around it stay in `6502-Tools`.
+To change the tokenizer: fix it in 6502-Tools, commit, **tag a release there**,
+then `npm run sync -- <tag>` here and commit `python/` with `UPSTREAM.json`. Never
+edit `python/` by hand. (`--from` records only the commit if the ref is not a tag,
+and warns.) Set `TOOLS_REPO` if 6502-Tools is not at `~/Projects/Retro/6502-Tools`.
+
+Only the files the tokenizer actually imports are vendored; the development
+scripts around it stay in `6502-Tools`.
 
 [tools]: https://github.com/thinkyhead/6502-Tools
 

@@ -375,23 +375,34 @@ sys.stdout.write(json.dumps(${JSON.stringify(sample)}.translate(m)))
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
-// --- 5. tokenizer sync with the canonical copy ------------------------
-// The canonical tokenizer lives in 6502-Tools/Sublime/AtariTools/basic and the
-// Sublime plugin runs those same files. Drift between it and python/ means the
-// two editors silently disagree, so fail the suite rather than let it pass.
-// SKIPs when the sibling repo is absent (a clean clone, or CI).
+// --- 5. the vendored tokenizer matches its pin -------------------------
+// python/ is a copy of the tokenizer in the 6502-Tools repo, pinned by
+// python/UPSTREAM.json (tag/commit + SHA-256 per file). The check is offline and
+// independent of any local checkout, so it behaves the same on a clean clone
+// and in CI. Update with: tools/sync_tokenizer.sh --from <tag>
 {
-  const script = path.join(ROOT, 'tools', 'sync_tokenizer.sh');
-  const canon = path.join(os.homedir(), 'Projects', 'Retro', '6502-Tools',
-    'Sublime', 'AtariTools', 'basic');
-
-  if (!fs.existsSync(canon)) {
-    skip('python/ matches the canonical tokenizer', '6502-Tools not present');
+  const crypto = require('crypto');
+  const mfPath = path.join(ROOT, 'python', 'UPSTREAM.json');
+  if (!fs.existsSync(mfPath)) {
+    check('python/ has an UPSTREAM.json pin', false, 'run: tools/sync_tokenizer.sh --from <tag>');
   } else {
-    const r = cp.spawnSync('bash', [script, '--check'], { encoding: 'utf8' });
-    check('python/ matches the canonical tokenizer', r.status === 0,
-      r.status === 0 ? '' : String(r.stdout || r.stderr).trim().split('\n')[0]);
+    const m = JSON.parse(fs.readFileSync(mfPath, 'utf8'));
+    const bad = [];
+    for (const [name, want] of Object.entries(m.files)) {
+      const p = path.join(ROOT, 'python', name);
+      const got = fs.existsSync(p) ? crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex') : null;
+      if (got !== want) bad.push(name);
+    }
+    for (const f of fs.readdirSync(path.join(ROOT, 'python'))) {
+      if (f.endsWith('.py') && !(f in m.files)) bad.push(f + ' (not in pin)');
+    }
+    check('python/ matches its pin in UPSTREAM.json', bad.length === 0,
+      bad.length ? 'drift: ' + bad.join(', ') : (m.tag || 'commit ' + m.commit.slice(0, 10)));
+    check('pin names the upstream repo and commit', /^[0-9a-f]{40}$/.test(m.commit) && /6502-Tools/.test(m.repo));
   }
+  // The extension must never reach into another repo's checkout at run time.
+  const basicSrc = fs.readFileSync(path.join(ROOT, 'src', 'basic.js'), 'utf8');
+  check('src/basic.js has no sibling-checkout fallback', !/6502-Tools/.test(basicSrc.replace(/\/\*[\s\S]*?\*\//g, '')));
 }
 
 

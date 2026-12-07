@@ -86,7 +86,7 @@ def main():
 
     data = {
         '_generated_by': 'tools/extract_atascii.py',
-        '_source': src,
+        '_source': 'Sublime ATASCII plugin (' + os.path.basename(os.path.normpath(src)) + ')',
         'invert': invert,
         'palettes': palettes,
     }
