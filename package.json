@@ -127,6 +127,16 @@
           "default": "",
           "markdownDescription": "Path to an atari800 build that has the remote-control interface. The emulator screen and *Run in Emulator Screen* use it. Leave empty to use the build bundled with the extension, if there is one."
         },
+        "ataricode800.emulatorSource": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Git URL or local folder of the atari800 source with the remote-control interface, used by *Build Emulator*. Leave empty to use the AtariCode800 fork (https://github.com/thinkyhead/atari800)."
+        },
+        "ataricode800.emulatorBranch": {
+          "type": "string",
+          "default": "rpc-fork",
+          "markdownDescription": "Branch to build when *Build Emulator* clones a git URL."
+        },
         "ataricode800.screenRefreshRate": {
           "type": "number",
           "default": 30,
@@ -180,6 +190,11 @@
         "command": "ataricode800.runInPanel",
         "title": "Run in Emulator Screen",
         "icon": "$(play-circle)"
+      },
+      {
+        "category": "AtariCode800",
+        "command": "ataricode800.buildEmulator",
+        "title": "Build Emulator (from source)"
       },
       {
         "category": "AtariCode800",

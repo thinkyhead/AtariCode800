@@ -28,7 +28,12 @@ class RpcClient {
   /** Connect once; rejects if the emulator is not listening yet. */
   connect() {
     return new Promise((resolve, reject) => {
-      const s = net.createConnection(this.socketPath);
+      // 'tcp:HOST:PORT' (loopback; used on Windows, which has no usable UNIX
+      // sockets for Node) or a UNIX socket path.
+      const m = /^tcp:(?:([^:]+):)?(\d+)$/.exec(this.socketPath);
+      const s = m
+        ? net.createConnection({ host: m[1] || '127.0.0.1', port: Number(m[2]) })
+        : net.createConnection(this.socketPath);
       const onErr = (e) => reject(e);
       s.once('error', onErr);
       s.once('connect', () => {

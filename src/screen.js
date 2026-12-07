@@ -47,12 +47,12 @@ function post(msg) { if (panel) panel.webview.postMessage(msg); }
 
 function noEmulatorMessage() {
   return 'AtariCode800: the emulator screen needs an atari800 build with the remote-control '
-    + 'interface. Set "ataricode800.rpcEmulatorPath" to that build.';
+    + 'interface. Run "AtariCode800: Build Emulator" or set "ataricode800.rpcEmulatorPath" to such a build.';
 }
 
 /** Start (or restart) the emulator if it is not running with the wanted options. */
 async function ensureEmulator(context, want) {
-  const binary = resolveBinary(cfg('rpcEmulatorPath', ''), context.extensionPath);
+  const binary = resolveBinary(cfg('rpcEmulatorPath', ''), context.extensionPath, context.globalStorageUri && context.globalStorageUri.fsPath);
   if (!binary) {
     vscode.window.showErrorMessage(noEmulatorMessage());
     return false;

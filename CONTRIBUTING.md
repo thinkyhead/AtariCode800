@@ -33,6 +33,17 @@ atari800 will not work. Source and build notes: `~/Projects/Retro/Atari800-RPC` 
 documents the wire protocol). Point `ataricode800.rpcEmulatorPath` at the binary, or place one at
 `bin/<platform>-<arch>/atari800` inside the extension.
 
+Platforms: no prebuilt binary ships yet, so `AtariCode800: Build Emulator (from source)` opens a
+terminal that clones the source (default: the `rpc-fork` branch of https://github.com/thinkyhead/atari800;
+settings `ataricode800.emulatorSource` / `emulatorBranch`, or a local folder),
+runs `autogen.sh` / `configure` / `make`, and installs the result under the extension's global
+storage (`bin/<platform>-<arch>/atari800`). Lookup order: `rpcEmulatorPath`, `bin/` inside the
+extension, then that storage folder. It needs git, a C compiler, make, autoconf, automake, libtool
+and SDL2 development files (macOS and Linux). Windows is not supported yet: the fork's `remote.c`
+uses POSIX sockets, so it needs a Winsock port. The extension side is ready for it: Windows looks for
+`atari800.exe` and `socketFor()` returns a loopback `tcp:127.0.0.1:PORT` endpoint, which `rpc.js`
+understands (the emulator's `-rpc` option does not accept it yet).
+
 Layers (each testable without VSCode):
 
 - `src/rpc.js` - socket client; replies are `STATUS\nLEN\nBODY`, answered in order.

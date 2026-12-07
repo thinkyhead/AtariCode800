@@ -13,6 +13,7 @@ const asm = require('./asm');
 const inspector = require('./inspector');
 const atascii = require('./atascii');
 const download = require('./download');
+const buildemu = require('./buildemu');
 const invalid = require('./invalid');
 const importer = require('./importer');
 const screen = require('./screen');
@@ -38,6 +39,7 @@ function activate(context) {
   reg('ataricode800.gotBasic', () => download.gotBasic(context));
   reg('ataricode800.screen', () => screen.open(context));
   reg('ataricode800.runInPanel', () => screen.runInPanel(context));
+  reg('ataricode800.buildEmulator', () => buildemu.buildEmulator(context));
   reg('ataricode800.newProject', () => newproject.newProject());
   reg('ataricode800.convertBinary', (uri) => bindata.convertBinary(context, uri));
 

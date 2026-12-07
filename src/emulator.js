@@ -19,9 +19,14 @@ const path = require('path');
 const { RpcClient } = require('./rpc');
 const dbg = require('./debug');
 
-/** Where a build shipped inside the extension would live: bin/<platform>-<arch>/atari800 */
-function bundledBinary(root) {
-  return path.join(root, 'bin', `${process.platform}-${process.arch}`, 'atari800');
+/** Executable file name for a platform. */
+function binaryName(platform = process.platform) {
+  return platform === 'win32' ? 'atari800.exe' : 'atari800';
+}
+
+/** Where a build shipped inside the extension would live: bin/<platform>-<arch>/atari800[.exe] */
+function bundledBinary(root, platform = process.platform, arch = process.arch) {
+  return path.join(root, 'bin', `${platform}-${arch}`, binaryName(platform));
 }
 
 /**
@@ -29,10 +34,11 @@ function bundledBinary(root) {
  * bundled with the extension. Returns null when neither exists, so the caller
  * can explain how to get one (a stock atari800 has no control socket).
  */
-function resolveBinary(configured, root) {
+function resolveBinary(configured, root, storageRoot) {
   const candidates = [];
   if (configured && configured.trim()) candidates.push(configured.trim().replace(/^~(?=\/)/, os.homedir()));
   if (root) candidates.push(bundledBinary(root));
+  if (storageRoot) candidates.push(path.join(storageRoot, 'bin', `${process.platform}-${process.arch}`, binaryName()));   // built by 'Build Emulator'
   for (const c of candidates) {
     try {
       fs.accessSync(c, fs.constants.X_OK);
@@ -42,10 +48,16 @@ function resolveBinary(configured, root) {
   return null;
 }
 
-/** A short socket path unique to a workspace (UNIX paths are limited to ~100 chars). */
-function socketFor(workspaceKey) {
-  const h = crypto.createHash('md5').update(String(workspaceKey || 'default')).digest('hex').slice(0, 10);
-  return path.join(os.tmpdir(), `ataricode800-${h}.sock`);
+/**
+ * The control endpoint unique to a workspace. UNIX platforms use a short
+ * socket path (limited to ~100 chars); Windows has no UNIX sockets Node can
+ * use, so it gets a loopback TCP endpoint ('tcp:127.0.0.1:PORT') on a port
+ * derived from the same hash (dynamic range 49152-65535).
+ */
+function socketFor(workspaceKey, platform = process.platform) {
+  const h = crypto.createHash('md5').update(String(workspaceKey || 'default')).digest('hex');
+  if (platform === 'win32') return `tcp:127.0.0.1:${49152 + (parseInt(h.slice(0, 6), 16) % 16384)}`;
+  return path.join(os.tmpdir(), `ataricode800-${h.slice(0, 10)}.sock`);
 }
 
 class Emulator extends EventEmitter {
@@ -77,7 +89,7 @@ class Emulator extends EventEmitter {
 
   async _start(o) {
     await this.stop();
-    try { fs.unlinkSync(this.socketPath); } catch (e) { /* none */ }
+    if (!/^tcp:/.test(this.socketPath)) { try { fs.unlinkSync(this.socketPath); } catch (e) { /* none */ } }
     const args = [];
     if (o.model) args.push(o.model);
     args.push(o.basic ? '-basic' : '-nobasic');
@@ -131,7 +143,7 @@ class Emulator extends EventEmitter {
         proc.once('exit', () => { clearTimeout(t); resolve(); });
       });
     }
-    try { fs.unlinkSync(this.socketPath); } catch (e) { /* none */ }
+    if (!/^tcp:/.test(this.socketPath)) { try { fs.unlinkSync(this.socketPath); } catch (e) { /* none */ } }
   }
 
   // ---- thin command wrappers -------------------------------------------
@@ -228,4 +240,4 @@ class Emulator extends EventEmitter {
   palette() { return this._ok('palette'); }
 }
 
-module.exports = { Emulator, resolveBinary, socketFor, bundledBinary };
+module.exports = { Emulator, resolveBinary, socketFor, bundledBinary, binaryName };

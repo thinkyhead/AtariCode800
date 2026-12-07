@@ -40,7 +40,7 @@ Module._load = function (request, parent, isMain) {
 
 const { RpcClient } = require('../src/rpc');
 const { keyboardAction, joystickState, LETTER, SPECIAL } = require('../src/keymap');
-const { Emulator, resolveBinary, socketFor } = require('../src/emulator');
+const { Emulator, resolveBinary, socketFor, bundledBinary, binaryName } = require('../src/emulator');
 const { encodeFrame, encodePalette } = require('../src/frame');
 const dbg = require('../src/debug');
 
@@ -170,6 +170,21 @@ function staticChecks() {
   check('rpcEmulatorPath setting declared', !!pkg.contributes.configuration.properties['ataricode800.rpcEmulatorPath']);
   check('screen.js loads (stubbed vscode)', typeof require('../src/screen').open === 'function');
   check('socketFor is short enough for a UNIX socket', socketFor('/a/b/c').length < 100);
+  const be = require('../src/buildemu');
+  check('socketFor: unix path vs windows tcp', socketFor('x', 'darwin').endsWith('.sock') && /^tcp:127\.0\.0\.1:\d{5}$/.test(socketFor('x', 'win32')));
+  check('windows port in dynamic range', (() => { const n = Number(socketFor('y', 'win32').split(':')[2]); return n >= 49152 && n <= 65535; })());
+  check('bundledBinary: .exe only on win32', bundledBinary('/r', 'win32', 'x64').endsWith('win32-x64/atari800.exe') || bundledBinary('/r', 'win32', 'x64').endsWith('win32-x64\\atari800.exe'));
+  check('bundledBinary: linux', /linux-arm64.atari800$/.test(bundledBinary('/r', 'linux', 'arm64')));
+  check('resolveBinary: finds a self-built binary in storage', (() => {
+    const st = fs.mkdtempSync(path.join(require('os').tmpdir(), 'a8st-'));
+    const d = be.builtDir(st); fs.mkdirSync(d, { recursive: true });
+    const f = path.join(d, binaryName()); fs.writeFileSync(f, '#!/bin/sh\n', { mode: 0o755 });
+    return resolveBinary('', null, st) === f;
+  })());
+  const sc = be.buildScript({ source: "/a b/it's", workDir: '/w', destDir: '/d' });
+  check('buildScript quotes paths and builds', sc.includes("SRC='/a b/it'\\''s'") && /\.\/configure/.test(sc) && /make -j/.test(sc));
+  check('Windows build reports unsupported', !!be.unsupportedReason('win32') && be.unsupportedReason('linux') === null);
+  check('buildEmulator command declared and registered', declared.has('ataricode800.buildEmulator') && registered.has('ataricode800.buildEmulator'));
   check('resolveBinary: missing -> null', resolveBinary('/nonexistent/atari800', ROOT) === null);
 }
 
